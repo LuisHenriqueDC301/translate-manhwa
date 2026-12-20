@@ -1,3 +1,7 @@
+> **Translate Manhwa** é um fork do [Mihon](https://github.com/mihonapp/mihon) que traduz manhwa de coreano para português no próprio celular, com contexto da série (páginas anteriores, glossário de personagens). Projeto independente, sem relação com a equipe do Mihon.
+>
+> Licença: AGPL-3.0 (ver `LICENSE`). O código original do Mihon é Apache-2.0 (ver `LICENSE-APACHE-MIHON`).
+
 <div align="center">
 
 <a href="https://mihon.app">
