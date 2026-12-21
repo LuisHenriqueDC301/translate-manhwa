@@ -7,6 +7,7 @@ interface BuildConfig {
     val uploadCrashlyticsMapping: Boolean
     val enableUpdater: Boolean
     val includeDependencyInfo: Boolean
+    val includeMlKit: Boolean
 }
 
 private enum class Distribution {
@@ -33,6 +34,9 @@ val Project.Config: BuildConfig get() = object : BuildConfig {
         ?: (distribution != Distribution.LOCAL)
 
     override val includeDependencyInfo: Boolean = project.flag("include-dependency-info") ?: false
+
+    // ML Kit is closed source, so FOSS builds go without OCR
+    override val includeMlKit: Boolean = project.flag("include-mlkit") ?: (distribution != Distribution.FOSS)
 }
 
 private val distributionNames = Distribution.entries.joinToString { it.name.lowercase() }
