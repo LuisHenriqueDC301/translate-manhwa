@@ -14,7 +14,7 @@ suspend fun analyzePage(
 ): PageAnalysis = withContext(Dispatchers.Default) {
     var detectionTime = Duration.ZERO
     var ocrTime = Duration.ZERO
-    val regions = mutableListOf<DetectedRegion>()
+    val regionsByStrip = mutableListOf<Pair<Strip, List<DetectedRegion>>>()
     val lines = mutableListOf<TextLine>()
 
     for (strip in splitIntoStrips(page.height)) {
@@ -23,7 +23,7 @@ suspend fun analyzePage(
             val (stripRegions, stripDetectionTime) = measureTimedValue {
                 detector.detect(stripBitmap, strip.top)
             }
-            regions += stripRegions
+            regionsByStrip += strip to stripRegions
             detectionTime += stripDetectionTime
 
             if (recognizer.isAvailable) {
@@ -40,7 +40,7 @@ suspend fun analyzePage(
 
     val (analyzed, groupingTime) = measureTimedValue {
         groupPage(
-            detected = removeDuplicateRegions(regions),
+            detected = stitchStripRegions(regionsByStrip),
             lines = removeDuplicates(lines, TextLine::box, TextLine::confidence),
             width = page.width,
             height = page.height,
