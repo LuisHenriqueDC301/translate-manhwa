@@ -130,6 +130,11 @@ data object DebugInfoRoute : NavKey
 data object ExtensionStoresRoute : NavKey
 
 @Serializable
+data object TranslationDebugRoute : NavKey {
+    const val TITLE = "Test translation (debug)"
+}
+
+@Serializable
 data object OpenSourceLicensesRoute : NavKey
 
 @Serializable
