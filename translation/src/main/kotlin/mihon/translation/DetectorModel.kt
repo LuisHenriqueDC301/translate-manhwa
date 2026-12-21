@@ -19,10 +19,30 @@ import java.util.Locale
 import kotlin.coroutines.coroutineContext
 
 private const val MODEL_REVISION = "4269a0e53d40419f4746e8b3e30ae7faef3a26c6"
-private const val MODEL_URL =
-    "https://huggingface.co/ogkalu/comic-text-and-bubble-detector/resolve/$MODEL_REVISION/detector.onnx"
-private const val MODEL_SHA256 = "065744e91c0594ad8663aa8b870ce3fb27222942eded5a3cc388ce23421bd195"
-const val MODEL_SIZE_BYTES = 168_481_531L
+
+/**
+ * Builds of ogkalu/comic-text-and-bubble-detector at one revision. The int8 build is the original
+ * with its weights quantized, published on this fork's releases, a quarter of the original's size.
+ */
+enum class DetectorVariant(
+    val fileName: String,
+    val url: String,
+    val sha256: String,
+    val sizeBytes: Long,
+) {
+    Int8(
+        fileName = "detector-$MODEL_REVISION-int8.onnx",
+        url = "https://github.com/LuisHenriqueDC301/translate-manhwa/releases/download/models-1/detector-int8.onnx",
+        sha256 = "08cf35ae6dd5528467fc2410be87ab8385b43d0575a729f5ce5c238ef94373a7",
+        sizeBytes = 43_839_319L,
+    ),
+    Original(
+        fileName = "detector-$MODEL_REVISION.onnx",
+        url = "https://huggingface.co/ogkalu/comic-text-and-bubble-detector/resolve/$MODEL_REVISION/detector.onnx",
+        sha256 = "065744e91c0594ad8663aa8b870ce3fb27222942eded5a3cc388ce23421bd195",
+        sizeBytes = 168_481_531L,
+    ),
+}
 
 /**
  * The bubble detector model, which is too large to ship in the APK, so it's downloaded on first use
@@ -36,25 +56,26 @@ class DetectorModel(
 ) {
     private val directory = File(context.filesDir, "translation")
 
-    val file = File(directory, "detector-$MODEL_REVISION.onnx")
+    fun file(variant: DetectorVariant) = File(directory, variant.fileName)
 
-    val isDownloaded: Boolean get() = file.exists()
+    fun isDownloaded(variant: DetectorVariant): Boolean = file(variant).exists()
 
-    /** Downloads the model unless it's there, reporting the share done from 0 to 1. */
-    suspend fun download(onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
-        if (isDownloaded) return@withContext
+    /** Downloads [variant] unless it's there, reporting the share done from 0 to 1. */
+    suspend fun download(variant: DetectorVariant, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+        val file = file(variant)
+        if (file.exists()) return@withContext
         directory.mkdirs()
         val partFile = File(directory, file.name + ".part")
         partFile.delete()
 
         val listener = object : ProgressListener {
             override fun update(bytesRead: Long, contentLength: Long, done: Boolean) {
-                onProgress(bytesRead.toFloat() / MODEL_SIZE_BYTES)
+                onProgress(bytesRead.toFloat() / variant.sizeBytes)
             }
         }
         val digest = MessageDigest.getInstance("SHA-256")
         try {
-            networkHelper.client.newCachelessCallWithProgress(GET(MODEL_URL), listener)
+            networkHelper.client.newCachelessCallWithProgress(GET(variant.url), listener)
                 .awaitSuccess()
                 .use { response ->
                     response.body.byteStream().use { input ->
@@ -72,7 +93,7 @@ class DetectorModel(
                 }
 
             val sha256 = digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) }
-            if (sha256 != MODEL_SHA256) {
+            if (sha256 != variant.sha256) {
                 throw IOException("Detector model checksum mismatch: $sha256")
             }
             if (!partFile.renameTo(file)) {

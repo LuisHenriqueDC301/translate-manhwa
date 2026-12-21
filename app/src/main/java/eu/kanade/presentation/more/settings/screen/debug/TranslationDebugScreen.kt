@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -60,7 +62,7 @@ import mihon.core.navigation.TranslationDebugRoute
 import mihon.translation.AnalyzedRegion
 import mihon.translation.BubbleDetector
 import mihon.translation.DetectorModel
-import mihon.translation.MODEL_SIZE_BYTES
+import mihon.translation.DetectorVariant
 import mihon.translation.PageAnalysis
 import mihon.translation.PageTextRecognizer
 import mihon.translation.RegionKind
@@ -102,7 +104,11 @@ fun TranslationDebugScreen() {
         ) {
             item {
                 ModelSection(
+                    variant = state.variant,
                     model = state.model,
+                    canSwitch =
+                    !state.isAnalyzing && (state.model == ModelState.Ready || state.model == ModelState.Missing),
+                    onSelect = viewModel::selectVariant,
                     onDownload = viewModel::downloadModel,
                 )
             }
@@ -144,20 +150,38 @@ fun TranslationDebugScreen() {
 }
 
 @Composable
-private fun ModelSection(model: ModelState, onDownload: () -> Unit) {
-    when (model) {
-        ModelState.Missing -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(text = "The bubble detector model (${MODEL_SIZE_BYTES / 1_000_000} MB) is downloaded on first use.")
-            Button(onClick = onDownload) {
-                Text(text = "Download the model")
+private fun ModelSection(
+    variant: DetectorVariant,
+    model: ModelState,
+    canSwitch: Boolean,
+    onSelect: (DetectorVariant) -> Unit,
+    onDownload: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DetectorVariant.entries.forEach { entry ->
+                FilterChip(
+                    selected = entry == variant,
+                    onClick = { onSelect(entry) },
+                    label = { Text(text = "${entry.name} (${entry.sizeBytes / 1_000_000} MB)") },
+                    enabled = canSwitch,
+                )
             }
         }
-        is ModelState.Downloading -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(text = "Downloading the model… ${(model.progress * 100).toInt()}%")
-            LinearProgressIndicator(progress = { model.progress }, modifier = Modifier.fillMaxWidth())
+        when (model) {
+            ModelState.Missing -> {
+                Text(text = "The bubble detector model is downloaded on first use.")
+                Button(onClick = onDownload) {
+                    Text(text = "Download the model")
+                }
+            }
+            is ModelState.Downloading -> {
+                Text(text = "Downloading the model… ${(model.progress * 100).toInt()}%")
+                LinearProgressIndicator(progress = { model.progress }, modifier = Modifier.fillMaxWidth())
+            }
+            ModelState.Loading -> Text(text = "Loading the model…")
+            ModelState.Ready -> Text(text = "The model is ready.")
         }
-        ModelState.Loading -> Text(text = "Loading the model…")
-        ModelState.Ready -> Text(text = "The model is ready.")
     }
 }
 
@@ -272,6 +296,7 @@ class TranslationDebugViewModel(
 
     @Immutable
     data class State(
+        val variant: DetectorVariant,
         val model: ModelState,
         val ocrAvailable: Boolean,
         val isAnalyzing: Boolean = false,
@@ -285,20 +310,29 @@ class TranslationDebugViewModel(
     val state: StateFlow<State>
         field = MutableStateFlow(
             State(
-                model = if (detectorModel.isDownloaded) ModelState.Loading else ModelState.Missing,
+                variant = DetectorVariant.Int8,
+                model = ModelState.Missing,
                 ocrAvailable = recognizer.isAvailable,
             ),
         )
 
     init {
-        if (detectorModel.isDownloaded) viewModelScope.launch { loadDetector() }
+        selectVariant(DetectorVariant.Int8)
+    }
+
+    fun selectVariant(variant: DetectorVariant) {
+        detector?.close()
+        detector = null
+        state.update { it.copy(variant = variant, model = ModelState.Missing, result = null, error = null) }
+        if (detectorModel.isDownloaded(variant)) viewModelScope.launch { loadDetector(variant) }
     }
 
     fun downloadModel() {
+        val variant = state.value.variant
         state.update { it.copy(model = ModelState.Downloading(0f), error = null) }
         viewModelScope.launch {
             try {
-                detectorModel.download { progress ->
+                detectorModel.download(variant) { progress ->
                     state.update { it.copy(model = ModelState.Downloading(progress)) }
                 }
             } catch (e: CancellationException) {
@@ -308,13 +342,13 @@ class TranslationDebugViewModel(
                 state.update { it.copy(model = ModelState.Missing, error = "Download failed: ${e.message}") }
                 return@launch
             }
-            loadDetector()
+            loadDetector(variant)
         }
     }
 
-    private suspend fun loadDetector() {
+    private suspend fun loadDetector(variant: DetectorVariant) {
         state.update { it.copy(model = ModelState.Loading) }
-        detector = withContext(Dispatchers.IO) { BubbleDetector(detectorModel.file) }
+        detector = withContext(Dispatchers.IO) { BubbleDetector(detectorModel.file(variant)) }
         state.update { it.copy(model = ModelState.Ready) }
     }
 
