@@ -9,11 +9,22 @@ import java.io.File
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 
+// Phones have at most four big cores, and work on the little ones only slows the rest down
+private const val MAX_THREADS = 4
+
 /** Runs ogkalu/comic-text-and-bubble-detector, an RT-DETR-v2 model, with ONNX Runtime. */
 class BubbleDetector(modelFile: File) : AutoCloseable {
 
     private val environment = OrtEnvironment.getEnvironment()
-    private val session = environment.createSession(modelFile.path, OrtSession.SessionOptions())
+    private val session = OrtSession.SessionOptions().use { options ->
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, MAX_THREADS)
+        // XNNPACK runs the convolutions, which are most of the work; the default CPU provider
+        // runs the rest. Spinning threads would have the two thread pools fight over cores.
+        options.addXnnpack(mapOf("intra_op_num_threads" to threads.toString()))
+        options.setIntraOpNumThreads(threads)
+        options.addConfigEntry("session.intra_op.allow_spinning", "0")
+        environment.createSession(modelFile.path, options)
+    }
 
     /** Finds the regions in [strip], a band of the page starting [offsetY] pixels from its top. */
     fun detect(strip: Bitmap, offsetY: Int): List<DetectedRegion> {
