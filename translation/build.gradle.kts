@@ -25,6 +25,7 @@ dependencies {
     implementation(projects.core.common)
 
     implementation(libs.androidx.core)
+    implementation(libs.anthropic.java)
     implementation(libs.metro.runtime)
     implementation(libs.bundles.kotlinx.coroutines)
     implementation(libs.onnxruntime.android)
