@@ -10,14 +10,19 @@ import androidx.core.view.updateMargins
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import eu.kanade.tachiyomi.ui.reader.translation.TranslationBadge
+import eu.kanade.tachiyomi.ui.reader.translation.badgeStates
+import eu.kanade.tachiyomi.ui.reader.translation.displayedImages
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageErrorView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.reader.viewer.processStripImage
 import eu.kanade.tachiyomi.util.system.dpToPx
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -73,6 +78,8 @@ class WebtoonPageHolder(
      */
     private var loadJob: Job? = null
 
+    private val translationBadge = TranslationBadge(frame.context).also(frame::addView)
+
     init {
         refreshLayoutParams()
 
@@ -109,6 +116,7 @@ class WebtoonPageHolder(
     override fun recycle() {
         loadJob?.cancel()
         loadJob = null
+        translationBadge.bind(null)
 
         removeErrorLayout()
         frame.recycle()
@@ -180,10 +188,29 @@ class WebtoonPageHolder(
     private suspend fun setImage() {
         progressIndicator.setProgress(0)
 
-        val streamFn = page?.stream ?: return
+        val page = page ?: return
+        val streamFn = page.stream ?: return
 
         try {
-            val buffer = withContext(Dispatchers.IO) { streamFn().use { Buffer().readFrom(it) } }
+            val original = withContext(Dispatchers.IO) { streamFn().use { it.readBytes() } }
+            val translator = viewer.activity.viewModel.pageTranslator
+            coroutineScope {
+                launch { translator.badgeStates(page).collect(translationBadge::bind) }
+                translator.displayedImages(page, original).collectLatest { image -> showImage(image) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            logcat(LogPriority.ERROR, e)
+            withContext(Dispatchers.Main) {
+                setError(e)
+            }
+        }
+    }
+
+    private suspend fun showImage(image: ByteArray) {
+        try {
+            val buffer = Buffer().write(image)
             // Splitting and merging decode the image, which is CPU work
             val (source, isAnimated) = withContext(Dispatchers.Default) {
                 val source = viewer.simpleLongStrip.page.processStripImage(buffer)
@@ -201,7 +228,10 @@ class WebtoonPageHolder(
                     ),
                 )
                 removeErrorLayout()
+                translationBadge.bringToFront()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e)
             withContext(Dispatchers.Main) {

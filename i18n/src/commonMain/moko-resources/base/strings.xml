@@ -170,6 +170,13 @@
     <string name="translation_glossary_main_character">Main character</string>
     <string name="translation_glossary_by_user">Yours</string>
     <string name="translation_glossary_automatic">Automatic</string>
+    <string name="action_translate_series">Translate this series</string>
+    <string name="action_stop_translating_series">Stop translating this series</string>
+    <string name="action_show_original_pages">Show original pages</string>
+    <string name="action_show_translated_pages">Show translated pages</string>
+    <string name="translation_status_working">Translating…</string>
+    <string name="translation_status_done">Translated</string>
+    <string name="translation_status_failed">Translation failed</string>
     <string name="action_edit_notes">Edit notes</string>
     <string name="action_install">Install</string>
     <string name="action_share">Share</string>

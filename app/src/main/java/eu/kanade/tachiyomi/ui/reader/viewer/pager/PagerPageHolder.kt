@@ -4,14 +4,19 @@ import android.annotation.SuppressLint
 import android.content.Context
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import eu.kanade.tachiyomi.ui.reader.translation.TranslationBadge
+import eu.kanade.tachiyomi.ui.reader.translation.badgeStates
+import eu.kanade.tachiyomi.ui.reader.translation.displayedImages
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageErrorView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.reader.viewer.processPagedImage
 import eu.kanade.tachiyomi.widget.ViewPagerAdapter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -53,6 +58,8 @@ class PagerPageHolder(
      * Job for loading the page and processing changes to the page's status.
      */
     private var loadJob: Job? = null
+
+    private val translationBadge = TranslationBadge(readerThemedContext).also(::addView)
 
     init {
         pageColorFilter = viewer.pageColorFilter
@@ -143,7 +150,25 @@ class PagerPageHolder(
         val streamFn = page.stream ?: return
 
         try {
-            val buffer = withContext(Dispatchers.IO) { streamFn().use { Buffer().readFrom(it) } }
+            val original = withContext(Dispatchers.IO) { streamFn().use { it.readBytes() } }
+            val translator = viewer.activity.viewModel.pageTranslator
+            coroutineScope {
+                launch { translator.badgeStates(page).collect(translationBadge::bind) }
+                translator.displayedImages(page, original).collectLatest { image -> showImage(image) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            logcat(LogPriority.ERROR, e)
+            withContext(Dispatchers.Main) {
+                setError(e)
+            }
+        }
+    }
+
+    private suspend fun showImage(image: ByteArray) {
+        try {
+            val buffer = Buffer().write(image)
             // Splitting, merging and sampling the background decode the image, which is CPU work
             val (source, isAnimated, background) = withContext(Dispatchers.Default) {
                 val source = viewer.simplePaged.processPagedImage(item, buffer, viewer is L2RPagerViewer) {
@@ -173,7 +198,10 @@ class PagerPageHolder(
                     pageBackground = background
                 }
                 removeErrorLayout()
+                translationBadge.bringToFront()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e)
             withContext(Dispatchers.Main) {

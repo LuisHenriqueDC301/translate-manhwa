@@ -43,6 +43,7 @@ import mihon.core.metro.IsDebugBuild
 import mihon.data.cache.ChapterCache
 import mihon.domain.extension.interactor.GetExtensionStoreCountAsFlow
 import mihon.domain.extension.repository.ExtensionStoreRepository
+import mihon.translation.TranslationPreferences
 import nl.adaptivity.xmlutil.serialization.XML
 import tachiyomi.domain.backup.service.BackupPreferences
 import tachiyomi.domain.category.interactor.GetCategories
@@ -78,6 +79,8 @@ interface AppGraph : ViewModelGraph {
     val viewModelFactory: MetroViewModelFactory
 
     val basePreferences: BasePreferences
+
+    val translationPreferences: TranslationPreferences
     val uiPreferences: UiPreferences
     val readerPreferences: ReaderPreferences
     val networkPreferences: NetworkPreferences

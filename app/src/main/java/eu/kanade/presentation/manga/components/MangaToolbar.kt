@@ -38,6 +38,8 @@ fun MangaToolbar(
     onClickMigrate: (() -> Unit)?,
     onClickEditNotes: () -> Unit,
     onClickTranslationGlossary: () -> Unit,
+    translatingSeries: Boolean,
+    onClickTranslateSeries: () -> Unit,
 
     // For action mode
     actionModeCounter: Int,
@@ -145,6 +147,18 @@ fun MangaToolbar(
                         AppBar.OverflowAction(
                             title = stringResource(MR.strings.action_notes),
                             onClick = onClickEditNotes,
+                        ),
+                    )
+                    add(
+                        AppBar.OverflowAction(
+                            title = stringResource(
+                                if (translatingSeries) {
+                                    MR.strings.action_stop_translating_series
+                                } else {
+                                    MR.strings.action_translate_series
+                                },
+                            ),
+                            onClick = onClickTranslateSeries,
                         ),
                     )
                     add(

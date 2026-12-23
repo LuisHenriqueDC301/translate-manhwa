@@ -49,6 +49,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
+import mihon.app.di.appGraph
 import mihon.core.navigation.BrowseSourceRoute
 import mihon.core.navigation.CategoryRoute
 import mihon.core.navigation.GlobalSearchRoute
@@ -69,6 +70,7 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.screens.LoadingScreen
+import tachiyomi.presentation.core.util.collectAsState
 
 @Composable
 fun MangaScreen(
@@ -95,6 +97,10 @@ fun MangaScreen(
 
     val successState = state as MangaViewModel.State.Success
     val isHttpSource = remember { successState.source is HttpSource }
+    val translateSeriesPreference = remember(successState.manga.id) {
+        context.appGraph.translationPreferences.seriesEnabled(successState.manga.id)
+    }
+    val translatingSeries by translateSeriesPreference.collectAsState()
 
     LaunchedEffect(successState.manga, viewModel.source) {
         if (isHttpSource) {
@@ -171,6 +177,8 @@ fun MangaScreen(
         }.takeIf { successState.manga.favorite },
         onEditNotesClicked = { navigator.push(MangaNotesRoute(mangaId = successState.manga.id)) },
         onTranslationGlossaryClicked = { navigator.push(TranslationGlossaryRoute(mangaId = successState.manga.id)) },
+        translatingSeries = translatingSeries,
+        onToggleTranslateSeries = { translateSeriesPreference.set(!translatingSeries) },
         onMultiBookmarkClicked = viewModel::bookmarkChapters,
         onMultiMarkAsReadClicked = viewModel::markChaptersRead,
         onMarkPreviousAsReadClicked = viewModel::markPreviousChapterRead,

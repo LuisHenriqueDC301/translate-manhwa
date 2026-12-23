@@ -45,6 +45,7 @@ import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
+import eu.kanade.tachiyomi.ui.reader.translation.ReaderPageTranslator
 import eu.kanade.tachiyomi.util.chapter.filterDownloaded
 import eu.kanade.tachiyomi.util.chapter.removeDuplicates
 import eu.kanade.tachiyomi.util.editCover
@@ -127,6 +128,7 @@ class ReaderViewModel(
     private val coverCache: CoverCache,
     private val chapterCache: ChapterCache,
     private val downloadCache: DownloadCache,
+    val pageTranslator: ReaderPageTranslator,
 ) : ViewModel() {
 
     @AssistedFactory
@@ -323,6 +325,7 @@ class ReaderViewModel(
     }
 
     override fun onCleared() {
+        pageTranslator.close()
         val currentChapters = state.value.viewerChapters
         if (currentChapters != null) {
             currentChapters.unref()
@@ -353,6 +356,7 @@ class ReaderViewModel(
                 val source = sourceManager.getOrStub(manga.source)
                 incognitoMode = getIncognitoState.await(manga.source)
                 mutableState.update { it.copy(manga = manga, source = source) }
+                pageTranslator.start(viewModelScope, manga.id)
                 if (chapterId == -1L) chapterId = initialChapterId
 
                 loader = ChapterLoader(
@@ -546,6 +550,7 @@ class ReaderViewModel(
         val pages = selectedChapter.pages ?: return
         activeChapter = selectedChapter
         selectedChapter.pageLoader?.onPageSelected(page)
+        pageTranslator.onPageSelected(page)
 
         // Save last page read and mark as read if needed
         updateChapterProgress(selectedChapter, page)

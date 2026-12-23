@@ -18,6 +18,10 @@ fun ReaderTopBar(
     navigateUp: () -> Unit,
     bookmarked: Boolean,
     onToggleBookmarked: () -> Unit,
+    translating: Boolean,
+    onToggleTranslating: () -> Unit,
+    showingOriginal: Boolean,
+    onToggleOriginal: () -> Unit,
     onOpenInWebView: (() -> Unit)?,
     onOpenInBrowser: (() -> Unit)?,
     onShare: (() -> Unit)?,
@@ -47,6 +51,32 @@ fun ReaderTopBar(
                                 MaterialSymbols.Rounded.Bookmark
                             },
                             onClick = onToggleBookmarked,
+                        ),
+                    )
+                    if (translating) {
+                        add(
+                            AppBar.OverflowAction(
+                                title = stringResource(
+                                    if (showingOriginal) {
+                                        MR.strings.action_show_translated_pages
+                                    } else {
+                                        MR.strings.action_show_original_pages
+                                    },
+                                ),
+                                onClick = onToggleOriginal,
+                            ),
+                        )
+                    }
+                    add(
+                        AppBar.OverflowAction(
+                            title = stringResource(
+                                if (translating) {
+                                    MR.strings.action_stop_translating_series
+                                } else {
+                                    MR.strings.action_translate_series
+                                },
+                            ),
+                            onClick = onToggleTranslating,
                         ),
                     )
                     onOpenInWebView?.let {

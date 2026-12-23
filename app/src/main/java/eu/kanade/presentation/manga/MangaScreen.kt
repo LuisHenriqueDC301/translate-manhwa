@@ -115,6 +115,8 @@ fun MangaScreen(
     onMigrateClicked: (() -> Unit)?,
     onEditNotesClicked: () -> Unit,
     onTranslationGlossaryClicked: () -> Unit,
+    translatingSeries: Boolean,
+    onToggleTranslateSeries: () -> Unit,
 
     // For bottom action menu
     onMultiBookmarkClicked: (List<Chapter>, bookmarked: Boolean) -> Unit,
@@ -166,6 +168,8 @@ fun MangaScreen(
             onMigrateClicked = onMigrateClicked,
             onEditNotesClicked = onEditNotesClicked,
             onTranslationGlossaryClicked = onTranslationGlossaryClicked,
+            translatingSeries = translatingSeries,
+            onToggleTranslateSeries = onToggleTranslateSeries,
             onMultiBookmarkClicked = onMultiBookmarkClicked,
             onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
             onMarkPreviousAsReadClicked = onMarkPreviousAsReadClicked,
@@ -204,6 +208,8 @@ fun MangaScreen(
             onMigrateClicked = onMigrateClicked,
             onEditNotesClicked = onEditNotesClicked,
             onTranslationGlossaryClicked = onTranslationGlossaryClicked,
+            translatingSeries = translatingSeries,
+            onToggleTranslateSeries = onToggleTranslateSeries,
             onMultiBookmarkClicked = onMultiBookmarkClicked,
             onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
             onMarkPreviousAsReadClicked = onMarkPreviousAsReadClicked,
@@ -252,6 +258,8 @@ private fun MangaScreenSmallImpl(
     onMigrateClicked: (() -> Unit)?,
     onEditNotesClicked: () -> Unit,
     onTranslationGlossaryClicked: () -> Unit,
+    translatingSeries: Boolean,
+    onToggleTranslateSeries: () -> Unit,
 
     // For bottom action menu
     onMultiBookmarkClicked: (List<Chapter>, bookmarked: Boolean) -> Unit,
@@ -309,6 +317,8 @@ private fun MangaScreenSmallImpl(
                 onClickMigrate = onMigrateClicked,
                 onClickEditNotes = onEditNotesClicked,
                 onClickTranslationGlossary = onTranslationGlossaryClicked,
+                translatingSeries = translatingSeries,
+                onClickTranslateSeries = onToggleTranslateSeries,
                 actionModeCounter = state.selectedChapters.size,
                 onCancelActionMode = { onAllChapterSelected(false) },
                 onSelectAll = { onAllChapterSelected(true) },
@@ -488,6 +498,8 @@ fun MangaScreenLargeImpl(
     onMigrateClicked: (() -> Unit)?,
     onEditNotesClicked: () -> Unit,
     onTranslationGlossaryClicked: () -> Unit,
+    translatingSeries: Boolean,
+    onToggleTranslateSeries: () -> Unit,
 
     // For bottom action menu
     onMultiBookmarkClicked: (List<Chapter>, bookmarked: Boolean) -> Unit,
@@ -538,6 +550,8 @@ fun MangaScreenLargeImpl(
                 onClickMigrate = onMigrateClicked,
                 onClickEditNotes = onEditNotesClicked,
                 onClickTranslationGlossary = onTranslationGlossaryClicked,
+                translatingSeries = translatingSeries,
+                onClickTranslateSeries = onToggleTranslateSeries,
                 onCancelActionMode = { onAllChapterSelected(false) },
                 actionModeCounter = state.selectedChapters.size,
                 onSelectAll = { onAllChapterSelected(true) },

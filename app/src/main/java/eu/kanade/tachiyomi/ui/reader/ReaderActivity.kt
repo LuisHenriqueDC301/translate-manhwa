@@ -418,6 +418,10 @@ class ReaderActivity : BaseActivity() {
             .onEach(::setChapters)
             .launchIn(lifecycleScope)
 
+        viewModel.pageTranslator.notices
+            .onEach { notice -> toast(notice, Toast.LENGTH_LONG) }
+            .launchIn(lifecycleScope)
+
         viewModel.eventFlow
             .onEach { event ->
                 when (event) {
@@ -688,6 +692,8 @@ class ReaderActivity : BaseActivity() {
         val verticalNavigatorOnLeft by readerPreferences.verticalNavigatorOnLeft.collectAsState()
         val verticalNavigatorHeight by readerPreferences.verticalNavigatorHeight.collectAsState()
         val autoScroll by readerPreferences.autoScroll.collectAsState()
+        val translating by viewModel.pageTranslator.enabled.collectAsState()
+        val showingOriginal by viewModel.pageTranslator.showOriginal.collectAsState()
 
         ReaderAppBars(
             visible = state.menuVisible,
@@ -698,6 +704,10 @@ class ReaderActivity : BaseActivity() {
             onClickTopAppBar = ::openMangaScreen,
             bookmarked = state.bookmarked,
             onToggleBookmarked = viewModel::toggleChapterBookmark,
+            translating = translating,
+            onToggleTranslating = { viewModel.pageTranslator.setEnabled(!translating) },
+            showingOriginal = showingOriginal,
+            onToggleOriginal = viewModel.pageTranslator::toggleOriginal,
             onOpenInWebView = ::openChapterInWebView.takeIf { isHttpSource },
             onOpenInBrowser = ::openChapterInBrowser.takeIf { isHttpSource },
             onShare = ::shareChapter.takeIf { isHttpSource },

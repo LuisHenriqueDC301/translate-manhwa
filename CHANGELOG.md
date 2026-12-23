@@ -16,6 +16,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
   - Translate the text read into Brazilian Portuguese with Claude, on your own Anthropic API key (Settings → Advanced → Translation API key (debug))
   - Translate for free with a Gemini API key, which is the default
   - Remember each series while translating: earlier pages, a glossary of names and terms you can edit (Translation glossary in the entry's menu) and a summary of the story
+  - Translate a series while reading it, with the translation drawn into the speech bubbles (Translate this series in the reader or entry menu)
 - Add experimental high quality reader renderer (Settings → Advanced → Use high quality renderer) with better image scaling, page transition animations, dual page view and display cutout handling ([@wwww-wwww](https://github.com/wwww-wwww)) ([#3388](https://github.com/mihonapp/mihon/pull/3388))
   - Match background and transition page colors to the old reader ([@AntsyLich](https://github.com/AntsyLich)) ([#3765](https://github.com/mihonapp/mihon/pull/3765))
   - Support the Fit width, Fit height and Original size scale types and the zoom start position ([@wwww-wwww](https://github.com/wwww-wwww)) ([#3801](https://github.com/mihonapp/mihon/pull/3801))
