@@ -22,6 +22,7 @@ import eu.kanade.presentation.more.settings.screen.data.CreateBackupScreen
 import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
 import eu.kanade.presentation.more.settings.screen.debug.BackupSchemaScreen
 import eu.kanade.presentation.more.settings.screen.debug.DebugInfoScreen
+import eu.kanade.presentation.more.settings.screen.debug.SeriesTranslationTestScreen
 import eu.kanade.presentation.more.settings.screen.debug.TranslationDebugScreen
 import eu.kanade.presentation.more.settings.screen.debug.TranslationSettingsScreen
 import eu.kanade.presentation.more.settings.screen.debug.WorkerInfoScreen
@@ -41,6 +42,7 @@ import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.manga.notes.MangaNotesScreen
 import eu.kanade.tachiyomi.ui.manga.track.TrackInfoDialog
+import eu.kanade.tachiyomi.ui.manga.translation.TranslationGlossaryScreen
 import eu.kanade.tachiyomi.ui.more.NewUpdateScreen
 import eu.kanade.tachiyomi.ui.more.OnboardingScreen
 import eu.kanade.tachiyomi.ui.stats.StatsScreen
@@ -66,6 +68,9 @@ fun EntryProviderScope<NavKey>.appEntries() {
 
     entry<MangaNotesRoute> { route ->
         MangaNotesScreen(route.mangaId)
+    }
+    entry<TranslationGlossaryRoute> { route ->
+        TranslationGlossaryScreen(route.mangaId)
     }
     entry<MangaRoute> { route ->
         LocalAssistContentManager.current.Provide(route) {
@@ -185,6 +190,9 @@ fun EntryProviderScope<NavKey>.appEntries() {
     }
     entry<TranslationSettingsRoute> {
         TranslationSettingsScreen()
+    }
+    entry<SeriesTranslationTestRoute> {
+        SeriesTranslationTestScreen()
     }
     entry<WorkerInfoRoute> {
         WorkerInfoScreen()

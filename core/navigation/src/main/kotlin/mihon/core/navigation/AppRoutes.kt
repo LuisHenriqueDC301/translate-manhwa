@@ -20,6 +20,9 @@ data class WebViewRoute(
 data class MangaNotesRoute(val mangaId: Long) : NavKey
 
 @Serializable
+data class TranslationGlossaryRoute(val mangaId: Long) : NavKey
+
+@Serializable
 data class MangaRoute(
     val mangaId: Long,
     val fromSource: Boolean = false,
@@ -132,6 +135,11 @@ data object ExtensionStoresRoute : NavKey
 @Serializable
 data object TranslationDebugRoute : NavKey {
     const val TITLE = "Test translation (debug)"
+}
+
+@Serializable
+data object SeriesTranslationTestRoute : NavKey {
+    const val TITLE = "Test a series (debug)"
 }
 
 @Serializable

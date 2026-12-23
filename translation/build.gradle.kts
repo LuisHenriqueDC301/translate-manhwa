@@ -23,6 +23,7 @@ android {
 
 dependencies {
     implementation(projects.core.common)
+    implementation(projects.domain)
 
     implementation(libs.androidx.core)
     implementation(libs.anthropic.java)
@@ -37,5 +38,6 @@ dependencies {
     }
 
     testImplementation(libs.bundles.test)
+    testImplementation(libs.kotlinx.coroutines.test)
     testRuntimeOnly(libs.junit.platform.launcher)
 }

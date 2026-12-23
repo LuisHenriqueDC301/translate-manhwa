@@ -32,12 +32,19 @@ val PAGE_TRANSLATION_SYSTEM_PROMPT = """
 
     - Translate every item. Return an object whose translations map every submitted id to its translation,
       with no other ids.
+    - context holds the last pages of the same series, oldest first, each as source lines with the
+      translations already given. Keep names, forms of address, pronouns and each character's tone
+      consistent with them, and carry on sentences that continue from the previous page.
+    - glossary holds the series' established translations of names and terms, with their kind and a note.
+      Use them exactly whenever their source appears.
+    - summary is the story so far. Use it to understand who is speaking and what is happening.
+    - Never add to a translation anything the source text doesn't say, whatever context, glossary and
+      summary suggest.
     - "dialogue" items are speech balloons. Write natural spoken Brazilian Portuguese that fits the speaker
       and is about as short as the source, so it fits the balloon.
     - "free_text" items are text outside balloons: narration, signs or sound effects. Render sound effects as
       a short uppercase Portuguese onomatopoeia.
-    - Keep names as they are, and use context only to resolve continuity, names and pronouns.
-    - Apply the glossary terms exactly whenever their source appears.
+    - Keep names the glossary doesn't cover as the source writes them, romanized for Korean.
 """.trimIndent()
 
 enum class TranslationItemKind(val wireName: String) {
@@ -54,16 +61,22 @@ data class TranslationItem(
     val sourceLanguage: SourceLanguage,
 )
 
-data class GlossaryTerm(val source: String, val target: String)
+data class GlossaryTerm(
+    val source: String,
+    val target: String,
+    val kind: String = "",
+    val note: String = "",
+)
 
 /**
- * A page to translate. [context] and [glossary] carry what earlier pages of the series established,
- * such as the last lines of dialogue and the names of its characters.
+ * A page to translate. [context], [glossary] and [summary] carry what earlier pages of the series
+ * established, such as the last lines of dialogue and the names of its characters.
  */
 data class PageTranslationRequest(
     val items: List<TranslationItem>,
     val context: List<String> = emptyList(),
     val glossary: List<GlossaryTerm> = emptyList(),
+    val summary: String = "",
 ) {
     init {
         require(items.isNotEmpty()) { "A page translation needs at least one item" }
@@ -103,6 +116,57 @@ fun translationItems(analysis: PageAnalysis): List<TranslationItem> {
     }
 }
 
+data class PageTranslationResult(
+    val translations: Map<String, String>,
+    val provider: TranslationProvider,
+    val modelId: String,
+    val usage: TokenUsage,
+    /** Null when the price is unknown, and zero on Gemini's free tier. */
+    val costUsd: Double?,
+)
+
+/** Translates one page in one request. */
+suspend fun TranslationClient.translatePage(
+    request: PageTranslationRequest,
+    model: TranslationModel,
+    effort: TranslationEffort,
+): PageTranslationResult {
+    val prompt = JsonPrompt(
+        system = PAGE_TRANSLATION_SYSTEM_PROMPT,
+        user = buildPagePrompt(request),
+        schema = translationResponseSchema(request.ids),
+    )
+    val (answer, translations) = generateChecked(prompt, model, effort) { parsePageResponse(it, request.ids) }
+    return PageTranslationResult(
+        translations = translations,
+        provider = provider,
+        modelId = answer.modelId,
+        usage = answer.usage,
+        costUsd = answer.costUsd(provider),
+    )
+}
+
+/** Asks for [prompt] and reads the answer with [parse], asking once more when the answer breaks the contract. */
+internal suspend fun <T> TranslationClient.generateChecked(
+    prompt: JsonPrompt,
+    model: TranslationModel,
+    effort: TranslationEffort,
+    parse: (String) -> T,
+): Pair<ModelAnswer, T> {
+    val first = generateJson(prompt, model, effort)
+    return try {
+        first to parse(first.text)
+    } catch (e: TranslationContractException) {
+        val second = generateJson(prompt, model, effort)
+        second to parse(second.text)
+    }
+}
+
+internal fun ModelAnswer.costUsd(provider: TranslationProvider): Double? = when (provider) {
+    TranslationProvider.Gemini -> 0.0
+    TranslationProvider.Claude -> estimateCost(modelId, usage)
+}
+
 /** The page as the user message: the protocol line, then the request as compact JSON. */
 fun buildPagePrompt(request: PageTranslationRequest): String {
     val data = buildJsonObject {
@@ -113,9 +177,12 @@ fun buildPagePrompt(request: PageTranslationRequest): String {
                 addJsonObject {
                     put("source", term.source)
                     put("target", term.target)
+                    if (term.kind.isNotEmpty()) put("kind", term.kind)
+                    if (term.note.isNotEmpty()) put("note", term.note)
                 }
             }
         }
+        put("summary", request.summary)
         putJsonArray("items") {
             request.items.forEach { item ->
                 addJsonObject {

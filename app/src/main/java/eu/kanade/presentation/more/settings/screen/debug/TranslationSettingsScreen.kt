@@ -42,7 +42,7 @@ import kotlinx.coroutines.launch
 import mihon.core.navigation.LocalNavigator
 import mihon.core.navigation.TranslationSettingsRoute
 import mihon.translation.ApiKeyStore
-import mihon.translation.PageTranslatorFactory
+import mihon.translation.TranslationClientFactory
 import mihon.translation.TranslationEffort
 import mihon.translation.TranslationException
 import mihon.translation.TranslationModel
@@ -203,7 +203,7 @@ private val TranslationModel.priceLabel: String
 @ContributesIntoMap(AppScope::class)
 class TranslationSettingsViewModel(
     private val apiKeyStore: ApiKeyStore,
-    private val translatorFactory: PageTranslatorFactory,
+    private val clientFactory: TranslationClientFactory,
     val preferences: TranslationPreferences,
 ) : ViewModel() {
 
@@ -253,7 +253,7 @@ class TranslationSettingsViewModel(
         viewModelScope.launch {
             val model = preferences.model.get()
             val message = try {
-                translatorFactory.create(model.provider).use { it.checkKey(model) }
+                clientFactory.create(model.provider).use { it.checkKey(model) }
                 "The key works and can use ${model.label}."
             } catch (e: CancellationException) {
                 throw e

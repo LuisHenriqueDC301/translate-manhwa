@@ -50,6 +50,7 @@ import mihon.core.navigation.ClearDatabaseRoute
 import mihon.core.navigation.DebugInfoRoute
 import mihon.core.navigation.LocalNavigator
 import mihon.core.navigation.OnboardingRoute
+import mihon.core.navigation.SeriesTranslationTestRoute
 import mihon.core.navigation.TranslationDebugRoute
 import mihon.core.navigation.TranslationSettingsRoute
 import okhttp3.Headers
@@ -114,6 +115,10 @@ data object SettingsAdvancedScreen : SearchableSettings {
             Preference.PreferenceItem.TextPreference(
                 title = TranslationDebugRoute.TITLE,
                 onClick = { navigator.push(TranslationDebugRoute) },
+            ),
+            Preference.PreferenceItem.TextPreference(
+                title = SeriesTranslationTestRoute.TITLE,
+                onClick = { navigator.push(SeriesTranslationTestRoute) },
             ),
             Preference.PreferenceItem.TextPreference(
                 title = TranslationSettingsRoute.TITLE,

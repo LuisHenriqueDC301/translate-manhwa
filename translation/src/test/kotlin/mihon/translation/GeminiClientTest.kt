@@ -9,7 +9,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Test
 
-class GeminiTranslatorTest {
+class GeminiClientTest {
 
     private val request = PageTranslationRequest(
         items = listOf(
@@ -35,9 +35,15 @@ class GeminiTranslatorTest {
         }
     """.trimIndent()
 
+    private val prompt = JsonPrompt(
+        system = PAGE_TRANSLATION_SYSTEM_PROMPT,
+        user = buildPagePrompt(request),
+        schema = translationResponseSchema(ids),
+    )
+
     @Test
-    fun `sends the system prompt, the page and the answer schema`() {
-        val body = buildGeminiRequest(request)
+    fun `sends the system prompt, the request and the answer schema`() {
+        val body = buildGeminiRequest(prompt)
 
         body["systemInstruction"]!!.jsonObject["parts"]!!.jsonArray.single().jsonObject["text"]?.jsonPrimitive
             ?.content shouldBe PAGE_TRANSLATION_SYSTEM_PROMPT
@@ -51,13 +57,10 @@ class GeminiTranslatorTest {
     }
 
     @Test
-    fun `reads the translations and counts thinking as output`() {
-        val answer = parseGeminiAnswer(
-            response("""{"translations":{"r1g1":"Aonde você vai?","r2g1":"BUM"}}"""),
-            ids,
-        )
+    fun `reads the answer and counts thinking as output`() {
+        val answer = parseGeminiAnswer(response("""{"translations":{"r1g1":"Aonde você vai?","r2g1":"BUM"}}"""))
 
-        answer.translations shouldBe mapOf("r1g1" to "Aonde você vai?", "r2g1" to "BUM")
+        parsePageResponse(answer.text, ids) shouldBe mapOf("r1g1" to "Aonde você vai?", "r2g1" to "BUM")
         answer.usage shouldBe TokenUsage(
             inputTokens = 600,
             outputTokens = 160,
@@ -75,32 +78,22 @@ class GeminiTranslatorTest {
             ]},"finishReason":"STOP"}]}
         """.trimIndent()
 
-        parseGeminiAnswer(raw, ids).translations shouldBe mapOf("r1g1" to "Oi", "r2g1" to "BUM")
-    }
-
-    @Test
-    fun `rejects answers with missing or extra ids`() {
-        shouldThrow<TranslationContractException> {
-            parseGeminiAnswer(response("""{"translations":{"r1g1":"Oi"}}"""), ids)
-        }
-        shouldThrow<TranslationContractException> {
-            parseGeminiAnswer(response("""{"translations":{"r1g1":"Oi","r2g1":"BUM","r3g1":"?"}}"""), ids)
-        }
+        parseGeminiAnswer(raw).text shouldBe """{"translations":{"r1g1":"Oi","r2g1":"BUM"}}"""
     }
 
     @Test
     fun `explains cut-off, blocked and empty answers`() {
         shouldThrow<TranslationException> {
-            parseGeminiAnswer(response("{", finishReason = "MAX_TOKENS"), ids)
+            parseGeminiAnswer(response("{", finishReason = "MAX_TOKENS"))
         }.message shouldContain "cortada"
         shouldThrow<TranslationException> {
-            parseGeminiAnswer(response("", finishReason = "SAFETY"), ids)
+            parseGeminiAnswer(response("", finishReason = "SAFETY"))
         }.message shouldContain "SAFETY"
         shouldThrow<TranslationException> {
-            parseGeminiAnswer("""{"promptFeedback":{"blockReason":"PROHIBITED_CONTENT"}}""", ids)
+            parseGeminiAnswer("""{"promptFeedback":{"blockReason":"PROHIBITED_CONTENT"}}""")
         }.message shouldContain "PROHIBITED_CONTENT"
-        shouldThrow<TranslationException> { parseGeminiAnswer("""{"candidates":[]}""", ids) }
-        shouldThrow<TranslationException> { parseGeminiAnswer("not json", ids) }
+        shouldThrow<TranslationException> { parseGeminiAnswer("""{"candidates":[]}""") }
+        shouldThrow<TranslationException> { parseGeminiAnswer("not json") }
     }
 
     @Test

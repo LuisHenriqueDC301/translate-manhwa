@@ -26,13 +26,15 @@ private const val GEMINI_API = "https://generativelanguage.googleapis.com/v1beta
 private const val MAX_OUTPUT_TOKENS = 16_000
 
 /**
- * Translates pages with the Gemini API over its REST interface. Google's Java SDK brings in the
+ * The Gemini API over its REST interface. Google's Java SDK brings in the
  * desktop builds of Guava and Conscrypt, which clash with the Android ones Mihon ships.
  */
-class GeminiTranslator(
+class GeminiClient(
     private val apiKey: String,
     private val client: OkHttpClient,
-) : PageTranslator {
+) : TranslationClient {
+
+    override val provider = TranslationProvider.Gemini
 
     override suspend fun checkKey(model: TranslationModel) {
         withContext(Dispatchers.IO) {
@@ -46,25 +48,13 @@ class GeminiTranslator(
         }
     }
 
-    override suspend fun translatePage(
-        request: PageTranslationRequest,
+    override suspend fun generateJson(
+        prompt: JsonPrompt,
         model: TranslationModel,
         effort: TranslationEffort,
-    ): PageTranslationResult = withContext(Dispatchers.IO) {
-        val body = buildGeminiRequest(request).toString()
-        val answer = try {
-            parseGeminiAnswer(generate(model, body), request.ids)
-        } catch (e: TranslationContractException) {
-            // A JSON answer that breaks the schema can pass on a second try, so it gets one
-            parseGeminiAnswer(generate(model, body), request.ids)
-        }
-        PageTranslationResult(
-            translations = answer.translations,
-            provider = TranslationProvider.Gemini,
-            modelId = model.id,
-            usage = answer.usage,
-            costUsd = 0.0,
-        )
+    ): ModelAnswer = withContext(Dispatchers.IO) {
+        val answer = parseGeminiAnswer(generate(model, buildGeminiRequest(prompt).toString()))
+        ModelAnswer(text = answer.text, modelId = model.id, usage = answer.usage)
     }
 
     private suspend fun generate(model: TranslationModel, body: String): String {
@@ -85,30 +75,30 @@ class GeminiTranslator(
 }
 
 data class GeminiAnswer(
-    val translations: Map<String, String>,
+    val text: String,
     val usage: TokenUsage,
 )
 
-/** The generateContent body: the shared system prompt, the page and a JSON schema for the answer. */
-fun buildGeminiRequest(request: PageTranslationRequest): JsonObject = buildJsonObject {
+/** The generateContent body: the system prompt, the request and the JSON schema for the answer. */
+fun buildGeminiRequest(prompt: JsonPrompt): JsonObject = buildJsonObject {
     putJsonObject("systemInstruction") {
-        putJsonArray("parts") { addJsonObject { put("text", PAGE_TRANSLATION_SYSTEM_PROMPT) } }
+        putJsonArray("parts") { addJsonObject { put("text", prompt.system) } }
     }
     putJsonArray("contents") {
         addJsonObject {
             put("role", "user")
-            putJsonArray("parts") { addJsonObject { put("text", buildPagePrompt(request)) } }
+            putJsonArray("parts") { addJsonObject { put("text", prompt.user) } }
         }
     }
     putJsonObject("generationConfig") {
         put("responseMimeType", "application/json")
-        put("responseJsonSchema", translationResponseSchema(request.ids))
+        put("responseJsonSchema", prompt.schema)
         put("maxOutputTokens", MAX_OUTPUT_TOKENS)
     }
 }
 
-/** Reads a generateContent response, failing with a message for the user when it holds no translation. */
-fun parseGeminiAnswer(raw: String, ids: List<String>): GeminiAnswer {
+/** Reads a generateContent response, failing with a message for the user when it holds no answer. */
+fun parseGeminiAnswer(raw: String): GeminiAnswer {
     val response = try {
         Json.parseToJsonElement(raw).jsonObject
     } catch (e: SerializationException) {
@@ -119,15 +109,15 @@ fun parseGeminiAnswer(raw: String, ids: List<String>): GeminiAnswer {
 
     val blockReason = response["promptFeedback"]?.jsonObject?.get("blockReason")?.jsonPrimitive?.contentOrNull
     if (blockReason != null) {
-        throw TranslationException("O Gemini recusou esta página ($blockReason).")
+        throw TranslationException("O Gemini recusou o pedido ($blockReason).")
     }
 
     val candidate = response["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
         ?: throw TranslationException("O Gemini não mandou nenhuma resposta.")
     when (val finishReason = candidate["finishReason"]?.jsonPrimitive?.contentOrNull) {
         null, "STOP" -> Unit
-        "MAX_TOKENS" -> throw TranslationException("A tradução passou de $MAX_OUTPUT_TOKENS tokens e foi cortada.")
-        else -> throw TranslationException("O Gemini parou sem traduzir a página ($finishReason).")
+        "MAX_TOKENS" -> throw TranslationException("A resposta passou de $MAX_OUTPUT_TOKENS tokens e foi cortada.")
+        else -> throw TranslationException("O Gemini parou sem responder ($finishReason).")
     }
 
     val text = candidate["content"]?.jsonObject?.get("parts")?.jsonArray
@@ -142,7 +132,7 @@ fun parseGeminiAnswer(raw: String, ids: List<String>): GeminiAnswer {
     val cachedTokens = count("cachedContentTokenCount")
 
     return GeminiAnswer(
-        translations = parsePageResponse(text, ids),
+        text = text,
         usage = TokenUsage(
             inputTokens = count("promptTokenCount") - cachedTokens,
             outputTokens = count("candidatesTokenCount") + count("thoughtsTokenCount"),
@@ -174,5 +164,5 @@ fun geminiError(statusCode: Int, body: String): TranslationException {
         else -> "a API do Gemini respondeu HTTP $statusCode"
     }
     val details = listOf(status, message).filter { it.isNotBlank() }.joinToString(": ")
-    return TranslationException("Não deu para traduzir: $reason.${if (details.isNotEmpty()) " ($details)" else ""}")
+    return TranslationException("Não deu certo: $reason.${if (details.isNotEmpty()) " ($details)" else ""}")
 }

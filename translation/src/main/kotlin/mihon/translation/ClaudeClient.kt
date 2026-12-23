@@ -17,8 +17,10 @@ import kotlinx.coroutines.withContext
 
 private const val MAX_TOKENS = 16_000L
 
-/** Translates pages with Claude, on the user's own API key. */
-class ClaudeTranslator(apiKey: String) : PageTranslator {
+/** Claude through the Anthropic SDK, on the user's own API key. */
+class ClaudeClient(apiKey: String) : TranslationClient {
+
+    override val provider = TranslationProvider.Claude
 
     private val client: AnthropicClient = AnthropicOkHttpClient.builder()
         .apiKey(apiKey)
@@ -31,12 +33,12 @@ class ClaudeTranslator(apiKey: String) : PageTranslator {
         }
     }
 
-    override suspend fun translatePage(
-        request: PageTranslationRequest,
+    override suspend fun generateJson(
+        prompt: JsonPrompt,
         model: TranslationModel,
         effort: TranslationEffort,
-    ): PageTranslationResult = withContext(Dispatchers.IO) {
-        val params = buildParams(request, model, effort)
+    ): ModelAnswer = withContext(Dispatchers.IO) {
+        val params = buildParams(prompt, model, effort)
         var response = callApi { client.beta().messages().create(params) }
         // A schema check that fails can pass on a second try, so it gets one
         if (response.stopReason().orElse(null) == BetaStopReason.SCHEMA_ENFORCEMENT_FAILED) {
@@ -56,32 +58,23 @@ class ClaudeTranslator(apiKey: String) : PageTranslator {
                 cacheReadTokens = it.cacheReadInputTokens().orElse(0L),
             )
         }
-        val modelId = response.model().asString()
-        PageTranslationResult(
-            translations = parsePageResponse(text, request.ids),
-            provider = TranslationProvider.Claude,
-            modelId = modelId,
-            usage = usage,
-            costUsd = estimateCost(modelId, usage),
-        )
+        ModelAnswer(text = text, modelId = response.model().asString(), usage = usage)
     }
 
     private fun buildParams(
-        request: PageTranslationRequest,
+        prompt: JsonPrompt,
         model: TranslationModel,
         effort: TranslationEffort,
     ): MessageCreateParams {
         val schema = BetaJsonOutputFormat.Schema.builder()
-            .putAllAdditionalProperties(
-                translationResponseSchema(request.ids).toPlainMap().mapValues { JsonValue.from(it.value) },
-            )
+            .putAllAdditionalProperties(prompt.schema.toPlainMap().mapValues { JsonValue.from(it.value) })
             .build()
         val outputConfig = BetaOutputConfig.builder()
             .effort(effort.toSdk())
             .format(BetaJsonOutputFormat.builder().schema(schema).build())
             .build()
         val systemPrompt = BetaTextBlockParam.builder()
-            .text(PAGE_TRANSLATION_SYSTEM_PROMPT)
+            .text(prompt.system)
             .cacheControl(BetaCacheControlEphemeral.builder().build())
             .build()
 
@@ -90,7 +83,7 @@ class ClaudeTranslator(apiKey: String) : PageTranslator {
             .maxTokens(MAX_TOKENS)
             .systemOfBetaTextBlockParams(listOf(systemPrompt))
             .outputConfig(outputConfig)
-            .addUserMessage(buildPagePrompt(request))
+            .addUserMessage(prompt.user)
             .apply {
                 if (model.hasServerSideFallback) {
                     addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01)
@@ -106,12 +99,12 @@ class ClaudeTranslator(apiKey: String) : PageTranslator {
                 val details = response.stopDetails().orElse(null)
                 val category = details?.category()?.orElse(null)?.toString() ?: "unknown"
                 val explanation = details?.explanation()?.orElse(null).orEmpty()
-                throw TranslationException("Claude declined to translate this page ($category). $explanation".trim())
+                throw TranslationException("O Claude recusou o pedido ($category). $explanation".trim())
             }
             BetaStopReason.SCHEMA_ENFORCEMENT_FAILED ->
-                throw TranslationException("Claude couldn't answer in the expected format, twice")
+                throw TranslationException("O Claude não conseguiu responder no formato esperado, duas vezes.")
             BetaStopReason.MAX_TOKENS ->
-                throw TranslationException("The translation ran past $MAX_TOKENS tokens and was cut off")
+                throw TranslationException("A resposta passou de $MAX_TOKENS tokens e foi cortada.")
             else -> Unit
         }
     }
@@ -126,7 +119,7 @@ class ClaudeTranslator(apiKey: String) : PageTranslator {
                 429 -> "o limite de pedidos da Anthropic foi atingido; tente de novo em instantes"
                 else -> "a API da Anthropic respondeu HTTP ${e.statusCode()}"
             }
-            throw TranslationException("Não deu para traduzir: $reason. (${e.message})")
+            throw TranslationException("Não deu certo: $reason. (${e.message})")
         }
     }
 

@@ -1,5 +1,6 @@
 package eu.kanade.presentation.more.settings.screen.debug
 
+import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -59,6 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.core.navigation.LocalNavigator
+import mihon.core.navigation.SeriesTranslationTestRoute
 import mihon.core.navigation.TranslationDebugRoute
 import mihon.core.navigation.TranslationSettingsRoute
 import mihon.translation.AnalyzedRegion
@@ -69,12 +71,13 @@ import mihon.translation.PageAnalysis
 import mihon.translation.PageTextRecognizer
 import mihon.translation.PageTranslationRequest
 import mihon.translation.PageTranslationResult
-import mihon.translation.PageTranslatorFactory
 import mihon.translation.RegionKind
+import mihon.translation.TranslationClientFactory
 import mihon.translation.TranslationException
 import mihon.translation.TranslationPreferences
 import mihon.translation.TranslationProvider
 import mihon.translation.analyzePage
+import mihon.translation.translatePage
 import mihon.translation.translationItems
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -120,6 +123,11 @@ fun TranslationDebugScreen() {
                     onSelect = viewModel::selectVariant,
                     onDownload = viewModel::downloadModel,
                 )
+            }
+            item {
+                OutlinedButton(onClick = { navigator.push(SeriesTranslationTestRoute) }) {
+                    Text(text = "Test several pages of a series")
+                }
             }
             if (!state.ocrAvailable) {
                 item {
@@ -366,7 +374,7 @@ data class AnalysisResult(
 class TranslationDebugViewModel(
     context: Context,
     private val detectorModel: DetectorModel,
-    private val translatorFactory: PageTranslatorFactory,
+    private val clientFactory: TranslationClientFactory,
     private val translationPreferences: TranslationPreferences,
 ) : ViewModel() {
 
@@ -438,7 +446,7 @@ class TranslationDebugViewModel(
         }
         viewModelScope.launch {
             try {
-                val (page, decodeTime) = measureTimedValue { decodePage(uri) }
+                val (page, decodeTime) = measureTimedValue { decodePageImage(contentResolver, uri) }
                 val analysis = analyzePage(page, loadedDetector, recognizer)
                 val result = AnalysisResult(page.asImageBitmap(), decodeTime, analysis)
                 state.update { it.copy(isAnalyzing = false, result = result) }
@@ -459,8 +467,8 @@ class TranslationDebugViewModel(
                 val model = translationPreferences.model.get()
                 val request = PageTranslationRequest(items = translationItems(analysis))
                 val (result, duration) = measureTimedValue {
-                    translatorFactory.create(model.provider).use { translator ->
-                        translator.translatePage(
+                    clientFactory.create(model.provider).use { client ->
+                        client.translatePage(
                             request = request,
                             model = model,
                             effort = translationPreferences.effort.get(),
@@ -480,31 +488,30 @@ class TranslationDebugViewModel(
         }
     }
 
-    private suspend fun decodePage(uri: Uri): Bitmap = withContext(Dispatchers.IO) {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        openImage(uri).use { BitmapFactory.decodeStream(it, null, bounds) }
-
-        var sampleSize = 1
-        while (
-            bounds.outWidth / sampleSize > MAX_PAGE_WIDTH ||
-            bounds.outWidth.toLong() * bounds.outHeight / (sampleSize * sampleSize) > MAX_PAGE_PIXELS
-        ) {
-            sampleSize *= 2
-        }
-
-        val options = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        openImage(uri).use { BitmapFactory.decodeStream(it, null, options) }
-            ?: error("The image couldn't be decoded")
-    }
-
-    private fun openImage(uri: Uri) = contentResolver.openInputStream(uri)
-        ?: error("The image couldn't be opened")
-
     override fun onCleared() {
         detector?.close()
         recognizer.close()
     }
+}
+
+/** Decodes a picked page, at a lower resolution when it's too large to draw. */
+internal suspend fun decodePageImage(contentResolver: ContentResolver, uri: Uri): Bitmap = withContext(Dispatchers.IO) {
+    fun open() = contentResolver.openInputStream(uri) ?: error("The image couldn't be opened")
+
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    open().use { BitmapFactory.decodeStream(it, null, bounds) }
+
+    var sampleSize = 1
+    while (
+        bounds.outWidth / sampleSize > MAX_PAGE_WIDTH ||
+        bounds.outWidth.toLong() * bounds.outHeight / (sampleSize * sampleSize) > MAX_PAGE_PIXELS
+    ) {
+        sampleSize *= 2
+    }
+
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    open().use { BitmapFactory.decodeStream(it, null, options) } ?: error("The image couldn't be decoded")
 }
