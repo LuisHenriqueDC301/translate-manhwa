@@ -1,0 +1,19 @@
+CREATE TABLE translation_summary(
+    manga_id INTEGER NOT NULL PRIMARY KEY,
+    summary TEXT NOT NULL,
+    through_chapter REAL,
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+getByMangaId:
+SELECT *
+FROM translation_summary
+WHERE manga_id = :mangaId;
+
+upsert:
+INSERT INTO translation_summary(manga_id, summary, through_chapter)
+VALUES (:mangaId, :summary, :throughChapter)
+ON CONFLICT(manga_id) DO UPDATE SET
+    summary = excluded.summary,
+    through_chapter = excluded.through_chapter;

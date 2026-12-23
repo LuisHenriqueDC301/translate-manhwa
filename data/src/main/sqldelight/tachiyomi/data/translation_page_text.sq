@@ -1,0 +1,56 @@
+CREATE TABLE translation_page_text(
+    manga_id INTEGER NOT NULL,
+    chapter_number REAL NOT NULL,
+    page_index INTEGER NOT NULL,
+    item_id TEXT NOT NULL,
+    reading_order INTEGER NOT NULL,
+    source_text TEXT NOT NULL,
+    source_language TEXT NOT NULL,
+    translation TEXT NOT NULL,
+    translated_at INTEGER NOT NULL,
+    UNIQUE(manga_id, chapter_number, page_index, item_id),
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+upsert:
+INSERT INTO translation_page_text(
+    manga_id, chapter_number, page_index, item_id, reading_order, source_text, source_language, translation,
+    translated_at
+)
+VALUES (
+    :mangaId, :chapterNumber, :pageIndex, :itemId, :readingOrder, :sourceText, :sourceLanguage, :translation,
+    :translatedAt
+)
+ON CONFLICT(manga_id, chapter_number, page_index, item_id) DO UPDATE SET
+    reading_order = excluded.reading_order,
+    source_text = excluded.source_text,
+    source_language = excluded.source_language,
+    translation = excluded.translation,
+    translated_at = excluded.translated_at;
+
+deletePage:
+DELETE FROM translation_page_text
+WHERE manga_id = :mangaId AND chapter_number = :chapterNumber AND page_index = :pageIndex;
+
+-- The pages read before the given one, the nearest first
+getPagesBefore:
+SELECT chapter_number, page_index
+FROM translation_page_text
+WHERE manga_id = :mangaId
+AND (chapter_number < :chapterNumber OR (chapter_number = :chapterNumber AND page_index < :pageIndex))
+GROUP BY chapter_number, page_index
+ORDER BY chapter_number DESC, page_index DESC
+LIMIT :limit;
+
+getPage:
+SELECT *
+FROM translation_page_text
+WHERE manga_id = :mangaId AND chapter_number = :chapterNumber AND page_index = :pageIndex
+ORDER BY reading_order;
+
+getChapter:
+SELECT *
+FROM translation_page_text
+WHERE manga_id = :mangaId AND chapter_number = :chapterNumber
+ORDER BY page_index, reading_order;

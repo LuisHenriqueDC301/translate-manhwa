@@ -1,0 +1,48 @@
+import kotlin.Boolean;
+
+CREATE TABLE translation_glossary(
+    id INTEGER NOT NULL PRIMARY KEY,
+    manga_id INTEGER NOT NULL,
+    source_term TEXT NOT NULL,
+    translation TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    note TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    locked INTEGER AS Boolean NOT NULL,
+    main_character INTEGER AS Boolean NOT NULL,
+    UNIQUE(manga_id, source_term),
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+getByMangaId:
+SELECT *
+FROM translation_glossary
+WHERE manga_id = :mangaId
+ORDER BY main_character DESC, source_term;
+
+upsert:
+INSERT INTO translation_glossary(manga_id, source_term, translation, kind, note, origin, locked, main_character)
+VALUES (:mangaId, :sourceTerm, :translation, :kind, :note, :origin, :locked, :mainCharacter)
+ON CONFLICT(manga_id, source_term) DO UPDATE SET
+    translation = excluded.translation,
+    kind = excluded.kind,
+    note = excluded.note,
+    origin = excluded.origin,
+    locked = excluded.locked,
+    main_character = excluded.main_character;
+
+update:
+UPDATE translation_glossary
+SET source_term = :sourceTerm,
+    translation = :translation,
+    kind = :kind,
+    note = :note,
+    origin = :origin,
+    locked = :locked,
+    main_character = :mainCharacter
+WHERE id = :id;
+
+delete:
+DELETE FROM translation_glossary
+WHERE id = :id;

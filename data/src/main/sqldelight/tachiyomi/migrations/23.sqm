@@ -1,0 +1,40 @@
+-- Series memory for translations: the text of translated pages, a glossary of names and terms, and a summary
+
+CREATE TABLE translation_page_text(
+    manga_id INTEGER NOT NULL,
+    chapter_number REAL NOT NULL,
+    page_index INTEGER NOT NULL,
+    item_id TEXT NOT NULL,
+    reading_order INTEGER NOT NULL,
+    source_text TEXT NOT NULL,
+    source_language TEXT NOT NULL,
+    translation TEXT NOT NULL,
+    translated_at INTEGER NOT NULL,
+    UNIQUE(manga_id, chapter_number, page_index, item_id),
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE translation_glossary(
+    id INTEGER NOT NULL PRIMARY KEY,
+    manga_id INTEGER NOT NULL,
+    source_term TEXT NOT NULL,
+    translation TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    note TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    locked INTEGER NOT NULL,
+    main_character INTEGER NOT NULL,
+    UNIQUE(manga_id, source_term),
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE translation_summary(
+    manga_id INTEGER NOT NULL PRIMARY KEY,
+    summary TEXT NOT NULL,
+    through_chapter REAL,
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
