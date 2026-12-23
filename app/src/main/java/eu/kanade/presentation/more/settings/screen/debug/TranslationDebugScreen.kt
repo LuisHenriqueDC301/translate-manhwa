@@ -62,17 +62,18 @@ import mihon.core.navigation.LocalNavigator
 import mihon.core.navigation.TranslationDebugRoute
 import mihon.core.navigation.TranslationSettingsRoute
 import mihon.translation.AnalyzedRegion
-import mihon.translation.ApiKeyStore
 import mihon.translation.BubbleDetector
-import mihon.translation.ClaudeTranslator
 import mihon.translation.DetectorModel
 import mihon.translation.DetectorVariant
 import mihon.translation.PageAnalysis
 import mihon.translation.PageTextRecognizer
 import mihon.translation.PageTranslationRequest
 import mihon.translation.PageTranslationResult
+import mihon.translation.PageTranslatorFactory
 import mihon.translation.RegionKind
+import mihon.translation.TranslationException
 import mihon.translation.TranslationPreferences
+import mihon.translation.TranslationProvider
 import mihon.translation.analyzePage
 import mihon.translation.translationItems
 import tachiyomi.core.common.util.system.logcat
@@ -228,13 +229,20 @@ private fun TranslationSection(
             val usage = result.usage
             Text(
                 text = buildString {
+                    appendLine("Provider: ${result.provider.label}")
                     appendLine("Model: ${result.modelId}")
                     appendLine("Input tokens: ${usage.inputTokens}")
                     appendLine("Cache write / read: ${usage.cacheWriteTokens} / ${usage.cacheReadTokens}")
                     appendLine("Output tokens: ${usage.outputTokens}")
                     appendLine("Time: ${translation.duration?.inWholeMilliseconds} ms")
                     append("Cost: ")
-                    append(result.costUsd?.let { "US$ %.4f".format(Locale.ROOT, it) } ?: "unknown")
+                    append(
+                        when {
+                            result.provider == TranslationProvider.Gemini -> "free (Gemini free tier)"
+                            result.costUsd != null -> "US$ %.4f".format(Locale.ROOT, result.costUsd)
+                            else -> "unknown"
+                        },
+                    )
                 },
                 fontFamily = FontFamily.Monospace,
             )
@@ -358,7 +366,7 @@ data class AnalysisResult(
 class TranslationDebugViewModel(
     context: Context,
     private val detectorModel: DetectorModel,
-    private val apiKeyStore: ApiKeyStore,
+    private val translatorFactory: PageTranslatorFactory,
     private val translationPreferences: TranslationPreferences,
 ) : ViewModel() {
 
@@ -448,13 +456,13 @@ class TranslationDebugViewModel(
         state.update { it.copy(translation = TranslationState(isTranslating = true)) }
         viewModelScope.launch {
             val translation = try {
-                val apiKey = apiKeyStore.get() ?: error("Save an API key first")
+                val model = translationPreferences.model.get()
                 val request = PageTranslationRequest(items = translationItems(analysis))
                 val (result, duration) = measureTimedValue {
-                    ClaudeTranslator(apiKey).use { translator ->
+                    translatorFactory.create(model.provider).use { translator ->
                         translator.translatePage(
                             request = request,
-                            model = translationPreferences.model.get(),
+                            model = model,
                             effort = translationPreferences.effort.get(),
                         )
                     }
@@ -462,6 +470,8 @@ class TranslationDebugViewModel(
                 TranslationState(result = result, duration = duration)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: TranslationException) {
+                TranslationState(error = e.message)
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR) { "Failed to translate the page: ${e::class.simpleName}" }
                 TranslationState(error = "Translation failed: ${e.message}")

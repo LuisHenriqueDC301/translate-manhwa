@@ -17,31 +17,21 @@ import kotlinx.coroutines.withContext
 
 private const val MAX_TOKENS = 16_000L
 
-data class PageTranslationResult(
-    val translations: Map<String, String>,
-    /** The model that answered, which differs from the one asked when a refusal fell back. */
-    val modelId: String,
-    val usage: TokenUsage,
-    val costUsd: Double?,
-)
-
-class TranslationException(message: String) : Exception(message)
-
 /** Translates pages with Claude, on the user's own API key. */
-class ClaudeTranslator(apiKey: String) : AutoCloseable {
+class ClaudeTranslator(apiKey: String) : PageTranslator {
 
     private val client: AnthropicClient = AnthropicOkHttpClient.builder()
         .apiKey(apiKey)
         .build()
 
     /** Checks that the key works and can use [model], without paying for a request. */
-    suspend fun checkKey(model: TranslationModel) {
+    override suspend fun checkKey(model: TranslationModel) {
         withContext(Dispatchers.IO) {
             callApi { client.models().retrieve(model.id) }
         }
     }
 
-    suspend fun translatePage(
+    override suspend fun translatePage(
         request: PageTranslationRequest,
         model: TranslationModel,
         effort: TranslationEffort,
@@ -69,6 +59,7 @@ class ClaudeTranslator(apiKey: String) : AutoCloseable {
         val modelId = response.model().asString()
         PageTranslationResult(
             translations = parsePageResponse(text, request.ids),
+            provider = TranslationProvider.Claude,
             modelId = modelId,
             usage = usage,
             costUsd = estimateCost(modelId, usage),
@@ -129,7 +120,13 @@ class ClaudeTranslator(apiKey: String) : AutoCloseable {
         return try {
             call()
         } catch (e: AnthropicServiceException) {
-            throw TranslationException("The Claude API answered HTTP ${e.statusCode()}: ${e.message}")
+            val reason = when (e.statusCode()) {
+                401 -> "a chave da Anthropic é inválida ou foi revogada"
+                402, 403 -> "a conta da Anthropic não tem créditos ou acesso a este modelo"
+                429 -> "o limite de pedidos da Anthropic foi atingido; tente de novo em instantes"
+                else -> "a API da Anthropic respondeu HTTP ${e.statusCode()}"
+            }
+            throw TranslationException("Não deu para traduzir: $reason. (${e.message})")
         }
     }
 

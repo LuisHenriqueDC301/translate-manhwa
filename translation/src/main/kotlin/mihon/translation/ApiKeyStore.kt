@@ -21,7 +21,7 @@ private const val TRANSFORMATION = "AES/GCM/NoPadding"
 private const val GCM_TAG_BITS = 128
 
 /**
- * Keeps the user's Anthropic API key encrypted with a key that never leaves the Android Keystore.
+ * Keeps the user's API keys, one per provider, encrypted with a key that never leaves the Android Keystore.
  * The ciphertext lives in the no-backup directory, outside the preferences that Mihon's backups
  * copy, and the key itself is never logged.
  */
@@ -29,11 +29,16 @@ private const val GCM_TAG_BITS = 128
 @SingleIn(AppScope::class)
 class ApiKeyStore(context: Context) {
 
-    private val file = File(context.noBackupFilesDir, "translation/api_key")
+    private val directory = File(context.noBackupFilesDir, "translation")
 
-    suspend fun hasKey(): Boolean = withContext(Dispatchers.IO) { file.exists() }
+    private fun file(provider: TranslationProvider) = File(directory, "api_key_${provider.name.lowercase()}")
 
-    suspend fun get(): String? = withContext(Dispatchers.IO) {
+    suspend fun hasKey(provider: TranslationProvider): Boolean = withContext(Dispatchers.IO) {
+        file(provider).exists()
+    }
+
+    suspend fun get(provider: TranslationProvider): String? = withContext(Dispatchers.IO) {
+        val file = file(provider)
         if (!file.exists()) return@withContext null
         val stored = file.readBytes()
         val ivSize = stored[0].toInt()
@@ -45,19 +50,18 @@ class ApiKeyStore(context: Context) {
         cipher.doFinal(ciphertext).toString(Charsets.UTF_8)
     }
 
-    suspend fun save(apiKey: String) = withContext(Dispatchers.IO) {
+    suspend fun save(provider: TranslationProvider, apiKey: String) = withContext(Dispatchers.IO) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
         val iv = cipher.iv
         val ciphertext = cipher.doFinal(apiKey.toByteArray(Charsets.UTF_8))
 
-        file.parentFile?.mkdirs()
-        file.writeBytes(byteArrayOf(iv.size.toByte()) + iv + ciphertext)
+        directory.mkdirs()
+        file(provider).writeBytes(byteArrayOf(iv.size.toByte()) + iv + ciphertext)
     }
 
-    suspend fun clear() = withContext(Dispatchers.IO) {
-        file.delete()
-        KeyStore.getInstance(KEYSTORE).apply { load(null) }.deleteEntry(KEY_ALIAS)
+    suspend fun clear(provider: TranslationProvider): Unit = withContext(Dispatchers.IO) {
+        val _ = file(provider).delete()
     }
 
     private fun secretKey(): SecretKey {

@@ -11,7 +11,10 @@ import tachiyomi.core.common.preference.getEnum
 @SingleIn(AppScope::class)
 class TranslationPreferences(preferenceStore: PreferenceStore) {
 
-    val model: Preference<TranslationModel> = preferenceStore.getEnum("translation_model", TranslationModel.Opus)
+    val model: Preference<TranslationModel> = preferenceStore.getEnum(
+        "translation_model",
+        TranslationModel.GeminiHelium,
+    )
 
     val effort: Preference<TranslationEffort> = preferenceStore.getEnum("translation_effort", TranslationEffort.Low)
 }

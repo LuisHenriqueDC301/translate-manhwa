@@ -10,6 +10,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
@@ -33,16 +34,20 @@ import eu.kanade.presentation.components.AppBar
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mihon.core.navigation.LocalNavigator
 import mihon.core.navigation.TranslationSettingsRoute
 import mihon.translation.ApiKeyStore
-import mihon.translation.ClaudeTranslator
+import mihon.translation.PageTranslatorFactory
 import mihon.translation.TranslationEffort
 import mihon.translation.TranslationException
 import mihon.translation.TranslationModel
 import mihon.translation.TranslationPreferences
+import mihon.translation.TranslationProvider
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.util.collectAsState
 import tachiyomi.presentation.core.util.plus
@@ -54,6 +59,7 @@ fun TranslationSettingsScreen() {
     val state by viewModel.state.collectAsState()
     val model by viewModel.preferences.model.collectAsState()
     val effort by viewModel.preferences.effort.collectAsState()
+    val provider = model.provider
     val keyInput = rememberTextFieldState()
 
     Scaffold(
@@ -69,23 +75,29 @@ fun TranslationSettingsScreen() {
             contentPadding = contentPadding + PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item { Text(text = "Provider", style = MaterialTheme.typography.titleSmall) }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TranslationProvider.entries.forEach { entry ->
+                        FilterChip(
+                            selected = entry == provider,
+                            onClick = { viewModel.selectProvider(entry) },
+                            label = { Text(text = entry.chipLabel) },
+                        )
+                    }
+                }
+            }
+            item { Text(text = provider.keyHelp) }
             item {
                 Text(
-                    text = "Pages are translated by Claude on your own Anthropic API key, which you pay for. " +
-                        "The key is stored encrypted on this device and left out of backups.",
+                    text = if (state.hasKey) "A ${provider.label} key is saved." else "No ${provider.label} key saved.",
+                    style = MaterialTheme.typography.titleSmall,
                 )
-            }
-            item {
-                if (state.hasKey) {
-                    Text(text = "A key is saved.", style = MaterialTheme.typography.titleSmall)
-                } else {
-                    Text(text = "No key saved.", style = MaterialTheme.typography.titleSmall)
-                }
             }
             item {
                 OutlinedSecureTextField(
                     state = keyInput,
-                    label = { Text(text = "Anthropic API key") },
+                    label = { Text(text = "${provider.label} API key") },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -93,7 +105,7 @@ fun TranslationSettingsScreen() {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
-                            viewModel.saveKey(keyInput.text.toString().trim())
+                            viewModel.saveKey(provider, keyInput.text.toString().trim())
                             keyInput.clearText()
                         },
                         enabled = keyInput.text.isNotBlank(),
@@ -103,7 +115,7 @@ fun TranslationSettingsScreen() {
                     OutlinedButton(onClick = viewModel::testKey, enabled = state.hasKey && !state.isTesting) {
                         Text(text = "Test key")
                     }
-                    OutlinedButton(onClick = viewModel::removeKey, enabled = state.hasKey) {
+                    OutlinedButton(onClick = { viewModel.removeKey(provider) }, enabled = state.hasKey) {
                         Text(text = "Remove")
                     }
                 }
@@ -112,24 +124,32 @@ fun TranslationSettingsScreen() {
                 item { Text(text = message) }
             }
             item { Text(text = "Model", style = MaterialTheme.typography.titleSmall) }
-            items(TranslationModel.entries) { entry ->
+            items(TranslationModel.entries.filter { it.provider == provider }) { entry ->
                 ChoiceRow(
                     label = "${entry.label} (${entry.priceLabel})",
                     selected = entry == model,
                     onClick = { viewModel.preferences.model.set(entry) },
                 )
             }
-            item { Text(text = "Effort", style = MaterialTheme.typography.titleSmall) }
-            items(TranslationEffort.entries) { entry ->
-                ChoiceRow(
-                    label = entry.name,
-                    selected = entry == effort,
-                    onClick = { viewModel.preferences.effort.set(entry) },
-                )
+            if (provider == TranslationProvider.Claude) {
+                item { Text(text = "Effort", style = MaterialTheme.typography.titleSmall) }
+                items(TranslationEffort.entries) { entry ->
+                    ChoiceRow(
+                        label = entry.name,
+                        selected = entry == effort,
+                        onClick = { viewModel.preferences.effort.set(entry) },
+                    )
+                }
+                item {
+                    Text(
+                        text = "Higher effort thinks more before translating, which costs more and takes longer.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
             item {
                 Text(
-                    text = "Higher effort thinks more before translating, which costs more and takes longer.",
+                    text = "Keys are stored encrypted on this device and left out of backups.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -150,8 +170,29 @@ private fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+private val TranslationProvider.chipLabel: String
+    get() = when (this) {
+        TranslationProvider.Gemini -> "Gemini (free)"
+        TranslationProvider.Claude -> "Claude (paid)"
+    }
+
+private val TranslationProvider.keyHelp: String
+    get() = when (this) {
+        TranslationProvider.Gemini ->
+            "Get a free key at aistudio.google.com > Get API key. The free tier has per-minute and daily " +
+                "limits, and Google may use what you send to improve its products."
+        TranslationProvider.Claude ->
+            "Translations are billed to your Anthropic account. Create a key at console.anthropic.com > " +
+                "API Keys."
+    }
+
 private val TranslationModel.priceLabel: String
     get() = when (this) {
+        TranslationModel.GeminiHelium,
+        TranslationModel.Gemini4Hydrogen,
+        TranslationModel.Gemini38Flash,
+        TranslationModel.Gemini35FlashLite,
+        -> "free tier"
         TranslationModel.Opus -> "$4 / $20 per million tokens"
         TranslationModel.Sonnet -> "$2 / $10 per million tokens"
         TranslationModel.Haiku -> "$0.10 / $0.50 per million tokens"
@@ -162,6 +203,7 @@ private val TranslationModel.priceLabel: String
 @ContributesIntoMap(AppScope::class)
 class TranslationSettingsViewModel(
     private val apiKeyStore: ApiKeyStore,
+    private val translatorFactory: PageTranslatorFactory,
     val preferences: TranslationPreferences,
 ) : ViewModel() {
 
@@ -177,21 +219,31 @@ class TranslationSettingsViewModel(
 
     init {
         viewModelScope.launch {
-            val hasKey = apiKeyStore.hasKey()
-            state.update { it.copy(hasKey = hasKey) }
+            preferences.model.changes()
+                .map { it.provider }
+                .distinctUntilChanged()
+                .collectLatest { provider ->
+                    val hasKey = apiKeyStore.hasKey(provider)
+                    state.update { it.copy(hasKey = hasKey, message = null) }
+                }
         }
     }
 
-    fun saveKey(apiKey: String) {
+    fun selectProvider(provider: TranslationProvider) {
+        if (preferences.model.get().provider == provider) return
+        preferences.model.set(TranslationModel.entries.first { it.provider == provider })
+    }
+
+    fun saveKey(provider: TranslationProvider, apiKey: String) {
         viewModelScope.launch {
-            apiKeyStore.save(apiKey)
+            apiKeyStore.save(provider, apiKey)
             state.update { it.copy(hasKey = true, message = "Key saved.") }
         }
     }
 
-    fun removeKey() {
+    fun removeKey(provider: TranslationProvider) {
         viewModelScope.launch {
-            apiKeyStore.clear()
+            apiKeyStore.clear(provider)
             state.update { it.copy(hasKey = false, message = "Key removed.") }
         }
     }
@@ -201,13 +253,12 @@ class TranslationSettingsViewModel(
         viewModelScope.launch {
             val model = preferences.model.get()
             val message = try {
-                val apiKey = apiKeyStore.get() ?: error("No key saved")
-                ClaudeTranslator(apiKey).use { it.checkKey(model) }
+                translatorFactory.create(model.provider).use { it.checkKey(model) }
                 "The key works and can use ${model.label}."
             } catch (e: CancellationException) {
                 throw e
             } catch (e: TranslationException) {
-                "The key didn't work. ${e.message}"
+                e.message
             } catch (e: Exception) {
                 "The key couldn't be tested: ${e.message}"
             }

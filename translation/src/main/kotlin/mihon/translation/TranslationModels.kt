@@ -1,15 +1,28 @@
 package mihon.translation
 
-/** The Claude models the user can pay for, from the most to the least capable. */
+enum class TranslationProvider(val label: String) {
+    /** Google's Gemini API, whose free tier needs only a key from Google AI Studio. */
+    Gemini("Gemini"),
+
+    /** Anthropic's Claude API, paid for with the user's credits. */
+    Claude("Claude"),
+}
+
+/** The models each provider offers, from the most to the least capable. */
 enum class TranslationModel(
     val id: String,
     val label: String,
+    val provider: TranslationProvider,
     /** Whether the API can retry a refused request on another model by itself. */
-    val hasServerSideFallback: Boolean,
+    val hasServerSideFallback: Boolean = false,
 ) {
-    Opus("claude-opus-5-6", "Claude Opus 5.6", hasServerSideFallback = true),
-    Sonnet("claude-sonnet-5-6", "Claude Sonnet 5.6", hasServerSideFallback = true),
-    Haiku("claude-haiku-5-5", "Claude Haiku 5.5", hasServerSideFallback = false),
+    GeminiHelium("gemini-helium", "Gemini Helium", TranslationProvider.Gemini),
+    Gemini4Hydrogen("gemini-4-hydrogen", "Gemini 4 Hydrogen", TranslationProvider.Gemini),
+    Gemini38Flash("gemini-3.8-flash", "Gemini 3.8 Flash", TranslationProvider.Gemini),
+    Gemini35FlashLite("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", TranslationProvider.Gemini),
+    Opus("claude-opus-5-6", "Claude Opus 5.6", TranslationProvider.Claude, hasServerSideFallback = true),
+    Sonnet("claude-sonnet-5-6", "Claude Sonnet 5.6", TranslationProvider.Claude, hasServerSideFallback = true),
+    Haiku("claude-haiku-5-5", "Claude Haiku 5.5", TranslationProvider.Claude),
 }
 
 enum class TranslationEffort {
