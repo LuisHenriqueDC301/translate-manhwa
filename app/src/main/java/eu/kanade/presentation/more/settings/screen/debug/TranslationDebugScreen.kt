@@ -22,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -59,14 +60,21 @@ import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.core.navigation.LocalNavigator
 import mihon.core.navigation.TranslationDebugRoute
+import mihon.core.navigation.TranslationSettingsRoute
 import mihon.translation.AnalyzedRegion
+import mihon.translation.ApiKeyStore
 import mihon.translation.BubbleDetector
+import mihon.translation.ClaudeTranslator
 import mihon.translation.DetectorModel
 import mihon.translation.DetectorVariant
 import mihon.translation.PageAnalysis
 import mihon.translation.PageTextRecognizer
+import mihon.translation.PageTranslationRequest
+import mihon.translation.PageTranslationResult
 import mihon.translation.RegionKind
+import mihon.translation.TranslationPreferences
 import mihon.translation.analyzePage
+import mihon.translation.translationItems
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.util.plus
@@ -140,9 +148,21 @@ fun TranslationDebugScreen() {
             val result = state.result
             if (result != null) {
                 item { TimingsText(result) }
+                item {
+                    TranslationSection(
+                        translation = state.translation,
+                        hasItems = translationItems(result.analysis).isNotEmpty(),
+                        onTranslate = viewModel::translate,
+                        onOpenSettings = { navigator.push(TranslationSettingsRoute) },
+                    )
+                }
                 item { AnnotatedPage(result) }
                 itemsIndexed(result.analysis.regions) { index, region ->
-                    RegionText(number = index + 1, region = region)
+                    RegionText(
+                        number = index + 1,
+                        region = region,
+                        translations = state.translation.result?.translations.orEmpty(),
+                    )
                 }
             }
         }
@@ -181,6 +201,43 @@ private fun ModelSection(
             }
             ModelState.Loading -> Text(text = "Loading the model…")
             ModelState.Ready -> Text(text = "The model is ready.")
+        }
+    }
+}
+
+@Composable
+private fun TranslationSection(
+    translation: TranslationState,
+    hasItems: Boolean,
+    onTranslate: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onTranslate, enabled = hasItems && !translation.isTranslating) {
+                Text(text = "Translate to Portuguese")
+            }
+            OutlinedButton(onClick = onOpenSettings) {
+                Text(text = "API key")
+            }
+        }
+        if (!hasItems) Text(text = "No Korean or English text was read on this page.")
+        if (translation.isTranslating) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        translation.error?.let { Text(text = it, color = MaterialTheme.colorScheme.error) }
+        translation.result?.let { result ->
+            val usage = result.usage
+            Text(
+                text = buildString {
+                    appendLine("Model: ${result.modelId}")
+                    appendLine("Input tokens: ${usage.inputTokens}")
+                    appendLine("Cache write / read: ${usage.cacheWriteTokens} / ${usage.cacheReadTokens}")
+                    appendLine("Output tokens: ${usage.outputTokens}")
+                    appendLine("Time: ${translation.duration?.inWholeMilliseconds} ms")
+                    append("Cost: ")
+                    append(result.costUsd?.let { "US$ %.4f".format(Locale.ROOT, it) } ?: "unknown")
+                },
+                fontFamily = FontFamily.Monospace,
+            )
         }
     }
 }
@@ -243,7 +300,7 @@ private fun AnnotatedPage(result: AnalysisResult) {
 }
 
 @Composable
-private fun RegionText(number: Int, region: AnalyzedRegion) {
+private fun RegionText(number: Int, region: AnalyzedRegion, translations: Map<String, String>) {
     Column {
         Text(
             text = buildString {
@@ -256,8 +313,11 @@ private fun RegionText(number: Int, region: AnalyzedRegion) {
         if (region.groups.isEmpty()) {
             Text(text = "No text read", style = MaterialTheme.typography.bodySmall)
         }
-        region.groups.forEach { group ->
+        region.groups.forEachIndexed { groupIndex, group ->
             Text(text = "${group.language ?: "Noise"}: ${group.text}")
+            translations["r${number}g${groupIndex + 1}"]?.let { translated ->
+                Text(text = "Portuguese: $translated", color = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 }
@@ -278,6 +338,14 @@ sealed interface ModelState {
 }
 
 @Immutable
+data class TranslationState(
+    val isTranslating: Boolean = false,
+    val result: PageTranslationResult? = null,
+    val duration: Duration? = null,
+    val error: String? = null,
+)
+
+@Immutable
 data class AnalysisResult(
     val page: ImageBitmap,
     val decodeTime: Duration,
@@ -290,6 +358,8 @@ data class AnalysisResult(
 class TranslationDebugViewModel(
     context: Context,
     private val detectorModel: DetectorModel,
+    private val apiKeyStore: ApiKeyStore,
+    private val translationPreferences: TranslationPreferences,
 ) : ViewModel() {
 
     private val contentResolver = context.contentResolver
@@ -302,6 +372,7 @@ class TranslationDebugViewModel(
         val isAnalyzing: Boolean = false,
         val result: AnalysisResult? = null,
         val error: String? = null,
+        val translation: TranslationState = TranslationState(),
     )
 
     private val recognizer = PageTextRecognizer()
@@ -354,7 +425,9 @@ class TranslationDebugViewModel(
 
     fun analyze(uri: Uri) {
         val loadedDetector = detector ?: return
-        state.update { it.copy(isAnalyzing = true, error = null, result = null) }
+        state.update {
+            it.copy(isAnalyzing = true, error = null, result = null, translation = TranslationState())
+        }
         viewModelScope.launch {
             try {
                 val (page, decodeTime) = measureTimedValue { decodePage(uri) }
@@ -367,6 +440,33 @@ class TranslationDebugViewModel(
                 logcat(LogPriority.ERROR, e) { "Failed to analyze the page" }
                 state.update { it.copy(isAnalyzing = false, error = "Analysis failed: ${e.message}") }
             }
+        }
+    }
+
+    fun translate() {
+        val analysis = state.value.result?.analysis ?: return
+        state.update { it.copy(translation = TranslationState(isTranslating = true)) }
+        viewModelScope.launch {
+            val translation = try {
+                val apiKey = apiKeyStore.get() ?: error("Save an API key first")
+                val request = PageTranslationRequest(items = translationItems(analysis))
+                val (result, duration) = measureTimedValue {
+                    ClaudeTranslator(apiKey).use { translator ->
+                        translator.translatePage(
+                            request = request,
+                            model = translationPreferences.model.get(),
+                            effort = translationPreferences.effort.get(),
+                        )
+                    }
+                }
+                TranslationState(result = result, duration = duration)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.ERROR) { "Failed to translate the page: ${e::class.simpleName}" }
+                TranslationState(error = "Translation failed: ${e.message}")
+            }
+            state.update { it.copy(translation = translation) }
         }
     }
 

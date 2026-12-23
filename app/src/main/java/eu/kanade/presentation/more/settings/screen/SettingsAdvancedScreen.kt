@@ -51,6 +51,7 @@ import mihon.core.navigation.DebugInfoRoute
 import mihon.core.navigation.LocalNavigator
 import mihon.core.navigation.OnboardingRoute
 import mihon.core.navigation.TranslationDebugRoute
+import mihon.core.navigation.TranslationSettingsRoute
 import okhttp3.Headers
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -113,6 +114,10 @@ data object SettingsAdvancedScreen : SearchableSettings {
             Preference.PreferenceItem.TextPreference(
                 title = TranslationDebugRoute.TITLE,
                 onClick = { navigator.push(TranslationDebugRoute) },
+            ),
+            Preference.PreferenceItem.TextPreference(
+                title = TranslationSettingsRoute.TITLE,
+                onClick = { navigator.push(TranslationSettingsRoute) },
             ),
             Preference.PreferenceItem.TextPreference(
                 title = stringResource(MR.strings.pref_onboarding_guide),

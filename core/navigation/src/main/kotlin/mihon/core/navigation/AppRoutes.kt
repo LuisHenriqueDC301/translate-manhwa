@@ -135,6 +135,11 @@ data object TranslationDebugRoute : NavKey {
 }
 
 @Serializable
+data object TranslationSettingsRoute : NavKey {
+    const val TITLE = "Translation API key (debug)"
+}
+
+@Serializable
 data object OpenSourceLicensesRoute : NavKey
 
 @Serializable
