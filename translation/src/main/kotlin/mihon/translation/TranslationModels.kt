@@ -8,7 +8,10 @@ enum class TranslationProvider(val label: String) {
     Claude("Claude"),
 }
 
-/** The models each provider offers, from the most to the least capable. */
+/**
+ * The models each provider offers, its default first. Gemini's default is Flash-Lite because its free
+ * tier allows far more requests a day than the larger models', which a chapter quickly uses up.
+ */
 enum class TranslationModel(
     val id: String,
     val label: String,
@@ -16,10 +19,10 @@ enum class TranslationModel(
     /** Whether the API can retry a refused request on another model by itself. */
     val hasServerSideFallback: Boolean = false,
 ) {
-    GeminiHelium("gemini-helium", "Gemini Helium", TranslationProvider.Gemini),
-    Gemini4Hydrogen("gemini-4-hydrogen", "Gemini 4 Hydrogen", TranslationProvider.Gemini),
-    Gemini38Flash("gemini-3.8-flash", "Gemini 3.8 Flash", TranslationProvider.Gemini),
     Gemini35FlashLite("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", TranslationProvider.Gemini),
+    Gemini38Flash("gemini-3.8-flash", "Gemini 3.8 Flash", TranslationProvider.Gemini),
+    Gemini4Hydrogen("gemini-4-hydrogen", "Gemini 4 Hydrogen", TranslationProvider.Gemini),
+    GeminiHelium("gemini-helium", "Gemini Helium", TranslationProvider.Gemini),
     Opus("claude-opus-5-6", "Claude Opus 5.6", TranslationProvider.Claude, hasServerSideFallback = true),
     Sonnet("claude-sonnet-5-6", "Claude Sonnet 5.6", TranslationProvider.Claude, hasServerSideFallback = true),
     Haiku("claude-haiku-5-5", "Claude Haiku 5.5", TranslationProvider.Claude),
