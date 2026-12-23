@@ -29,6 +29,13 @@ if (Config.includeTelemetry) {
     }
 }
 
+aboutLibraries {
+    collect {
+        // Holds what the app ships or downloads outside of Gradle: the translation font and detector model
+        configPath = layout.projectDirectory.dir("config")
+    }
+}
+
 val keystorePropertiesFile = layout.settingsDirectory.file("keystore.properties").asFile
 
 android {

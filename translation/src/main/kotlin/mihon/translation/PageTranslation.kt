@@ -102,7 +102,7 @@ fun translationItems(analysis: PageAnalysis): List<TranslationItem> {
         region.groups.mapIndexedNotNull { groupIndex, group ->
             val language = group.language ?: return@mapIndexedNotNull null
             TranslationItem(
-                id = "r${regionIndex + 1}g${groupIndex + 1}",
+                id = translationItemId(regionIndex, groupIndex),
                 readingOrder = readingOrder++,
                 kind = if (region.region.kind == RegionKind.FreeText) {
                     TranslationItemKind.FreeText
@@ -166,6 +166,9 @@ internal fun ModelAnswer.costUsd(provider: TranslationProvider): Double? = when 
     TranslationProvider.Gemini -> 0.0
     TranslationProvider.Claude -> estimateCost(modelId, usage)
 }
+
+/** The id of a group of an analyzed page, such as `r2g1`, as the test screens number them. */
+fun translationItemId(regionIndex: Int, groupIndex: Int) = "r${regionIndex + 1}g${groupIndex + 1}"
 
 /** The page as the user message: the protocol line, then the request as compact JSON. */
 fun buildPagePrompt(request: PageTranslationRequest): String {

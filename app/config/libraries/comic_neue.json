@@ -1,0 +1,15 @@
+{
+  "uniqueId": "com.comicneue:comic-neue",
+  "artifactVersion": "2.51",
+  "name": "Comic Neue",
+  "description": "The font the translated pages are drawn in.",
+  "website": "https://github.com/crozynski/comicneue",
+  "developers": [
+    {
+      "name": "The Comic Neue Project Authors"
+    }
+  ],
+  "licenses": [
+    "OFL-1.1"
+  ]
+}

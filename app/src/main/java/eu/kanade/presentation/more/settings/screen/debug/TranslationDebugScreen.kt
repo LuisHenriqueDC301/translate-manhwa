@@ -3,7 +3,6 @@ package eu.kanade.presentation.more.settings.screen.debug
 import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -77,6 +76,7 @@ import mihon.translation.TranslationException
 import mihon.translation.TranslationPreferences
 import mihon.translation.TranslationProvider
 import mihon.translation.analyzePage
+import mihon.translation.decodePage
 import mihon.translation.translatePage
 import mihon.translation.translationItems
 import tachiyomi.core.common.util.system.logcat
@@ -85,11 +85,6 @@ import tachiyomi.presentation.core.util.plus
 import java.util.Locale
 import kotlin.time.Duration
 import kotlin.time.measureTimedValue
-
-// Webtoon pages come up to tens of thousands of pixels tall, and Android refuses to draw bitmaps
-// much over 100 MB, so large picks are decoded at a lower resolution.
-private const val MAX_PAGE_WIDTH = 1600
-private const val MAX_PAGE_PIXELS = 20_000_000
 
 @Composable
 fun TranslationDebugScreen() {
@@ -496,22 +491,5 @@ class TranslationDebugViewModel(
 
 /** Decodes a picked page, at a lower resolution when it's too large to draw. */
 internal suspend fun decodePageImage(contentResolver: ContentResolver, uri: Uri): Bitmap = withContext(Dispatchers.IO) {
-    fun open() = contentResolver.openInputStream(uri) ?: error("The image couldn't be opened")
-
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    open().use { BitmapFactory.decodeStream(it, null, bounds) }
-
-    var sampleSize = 1
-    while (
-        bounds.outWidth / sampleSize > MAX_PAGE_WIDTH ||
-        bounds.outWidth.toLong() * bounds.outHeight / (sampleSize * sampleSize) > MAX_PAGE_PIXELS
-    ) {
-        sampleSize *= 2
-    }
-
-    val options = BitmapFactory.Options().apply {
-        inSampleSize = sampleSize
-        inPreferredConfig = Bitmap.Config.ARGB_8888
-    }
-    open().use { BitmapFactory.decodeStream(it, null, options) } ?: error("The image couldn't be decoded")
+    decodePage { contentResolver.openInputStream(uri) ?: error("The image couldn't be opened") }
 }

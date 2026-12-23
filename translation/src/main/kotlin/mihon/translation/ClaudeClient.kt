@@ -119,7 +119,8 @@ class ClaudeClient(apiKey: String) : TranslationClient {
                 429 -> "o limite de pedidos da Anthropic foi atingido; tente de novo em instantes"
                 else -> "a API da Anthropic respondeu HTTP ${e.statusCode()}"
             }
-            throw TranslationException("Não deu certo: $reason. (${e.message})")
+            val quota = if (e.statusCode() == 429) QuotaLimit.PerMinute else null
+            throw TranslationException("Não deu certo: $reason. (${e.message})", quota)
         }
     }
 

@@ -7,8 +7,17 @@ import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import kotlin.time.Duration.Companion.minutes
 
+enum class QuotaLimit {
+    PerMinute,
+    Daily,
+}
+
 /** A failure to show the user as it is, already in words they can act on. */
-class TranslationException(message: String) : Exception(message)
+class TranslationException(
+    message: String,
+    /** The provider's limit that ran out, when that's why the request failed. */
+    val quota: QuotaLimit? = null,
+) : Exception(message)
 
 /** A request whose answer is JSON that matches [schema]. */
 data class JsonPrompt(

@@ -1,0 +1,15 @@
+{
+  "uniqueId": "ogkalu:comic-text-and-bubble-detector",
+  "artifactVersion": "4269a0e",
+  "name": "Comic text and bubble detector",
+  "description": "The RT-DETR-v2 model that finds speech bubbles and text, downloaded on first use. The app uses a copy quantized to 8 bits.",
+  "website": "https://huggingface.co/ogkalu/comic-text-and-bubble-detector",
+  "developers": [
+    {
+      "name": "ogkalu"
+    }
+  ],
+  "licenses": [
+    "Apache-2.0"
+  ]
+}

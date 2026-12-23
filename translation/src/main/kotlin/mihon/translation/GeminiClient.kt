@@ -164,5 +164,10 @@ fun geminiError(statusCode: Int, body: String): TranslationException {
         else -> "a API do Gemini respondeu HTTP $statusCode"
     }
     val details = listOf(status, message).filter { it.isNotBlank() }.joinToString(": ")
-    return TranslationException("Não deu certo: $reason.${if (details.isNotEmpty()) " ($details)" else ""}")
+    val quota = when {
+        statusCode != 429 -> null
+        message.contains("day", ignoreCase = true) -> QuotaLimit.Daily
+        else -> QuotaLimit.PerMinute
+    }
+    return TranslationException("Não deu certo: $reason.${if (details.isNotEmpty()) " ($details)" else ""}", quota)
 }
