@@ -62,7 +62,7 @@ class PageTranslationTest {
 
         val prompt = buildPagePrompt(request)
 
-        prompt shouldStartWith "Page translation protocol page-translation-v1.\nREQUEST="
+        prompt shouldStartWith "Page translation protocol page-translation-v2.\nREQUEST="
         val data = Json.parseToJsonElement(prompt.substringAfter("REQUEST=")).jsonObject
         data["target_language"]?.jsonPrimitive?.content shouldBe "Brazilian Portuguese"
         data["context"] shouldBe JsonArray(listOf(JsonPrimitive("Previous page: 김 대리 is late.")))
@@ -104,17 +104,30 @@ class PageTranslationTest {
         translations["additionalProperties"] shouldBe JsonPrimitive(false)
         translations["required"] shouldBe JsonArray(listOf(JsonPrimitive("r1g1"), JsonPrimitive("r2g1")))
         translations["properties"]!!.jsonObject.keys shouldContainExactly setOf("r1g1", "r2g1")
-        schema.toPlainMap()["required"] shouldBe listOf("translations")
+        schema.toPlainMap()["required"] shouldBe listOf("translations", "not_story")
+        val notStory = schema["properties"]!!.jsonObject["not_story"]!!.jsonObject
+        notStory["items"]!!.jsonObject["enum"] shouldBe JsonArray(listOf(JsonPrimitive("r1g1"), JsonPrimitive("r2g1")))
     }
 
     @Test
     fun `parses translations in id order, trimmed`() {
         val raw = """{"translations":{"r2g1":" OLÁ ","r1g1":"Senhor Kim, aonde vai?"}}"""
 
-        parsePageResponse(raw, listOf("r1g1", "r2g1")) shouldBe mapOf(
+        parsePageResponse(raw, listOf("r1g1", "r2g1")).translations shouldBe mapOf(
             "r1g1" to "Senhor Kim, aonde vai?",
             "r2g1" to "OLÁ",
         )
+    }
+
+    @Test
+    fun `reads which items aren't part of the story`() {
+        val ids = listOf("r1g1", "r2g1")
+        val raw = """{"translations":{"r1g1":"Oi","r2g1":"Entre no Discord"},"not_story":["r2g1","r9g9"]}"""
+
+        val page = parsePageResponse(raw, ids)
+
+        page.notStory shouldBe setOf("r2g1")
+        parsePageResponse("""{"translations":{"r1g1":"Oi","r2g1":"Tchau"}}""", ids).notStory shouldBe emptySet()
     }
 
     @Test

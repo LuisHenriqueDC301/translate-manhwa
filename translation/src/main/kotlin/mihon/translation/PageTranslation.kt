@@ -15,7 +15,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-private const val PROTOCOL_REVISION = "page-translation-v1"
+private const val PROTOCOL_REVISION = "page-translation-v2"
 private const val TARGET_LANGUAGE_NAME = "Brazilian Portuguese"
 
 /**
@@ -45,6 +45,9 @@ val PAGE_TRANSLATION_SYSTEM_PROMPT = """
     - "free_text" items are text outside balloons: narration, signs or sound effects. Render sound effects as
       a short uppercase Portuguese onomatopoeia.
     - Keep names the glossary doesn't cover as the source writes them, romanized for Korean.
+    - List in not_story the ids of items that aren't part of the story: scanlation credits, recruitment
+      notes, links, watermarks and site names. Translate them anyway. Leave not_story empty when every
+      item belongs to the story.
 """.trimIndent()
 
 enum class TranslationItemKind(val wireName: String) {
@@ -118,6 +121,8 @@ fun translationItems(analysis: PageAnalysis): List<TranslationItem> {
 
 data class PageTranslationResult(
     val translations: Map<String, String>,
+    /** Items the model found aren't part of the story, which are neither drawn nor remembered. */
+    val notStory: Set<String>,
     val provider: TranslationProvider,
     val modelId: String,
     val usage: TokenUsage,
@@ -136,9 +141,10 @@ suspend fun TranslationClient.translatePage(
         user = buildPagePrompt(request),
         schema = translationResponseSchema(request.ids),
     )
-    val (answer, translations) = generateChecked(prompt, model, effort) { parsePageResponse(it, request.ids) }
+    val (answer, page) = generateChecked(prompt, model, effort) { parsePageResponse(it, request.ids) }
     return PageTranslationResult(
-        translations = translations,
+        translations = page.translations,
+        notStory = page.notStory,
         provider = provider,
         modelId = answer.modelId,
         usage = answer.usage,
@@ -213,13 +219,29 @@ fun translationResponseSchema(ids: List<String>): JsonObject = buildJsonObject {
             putJsonArray("required") { ids.forEach { add(JsonPrimitive(it)) } }
             put("additionalProperties", false)
         }
+        putJsonObject("not_story") {
+            put("type", "array")
+            putJsonObject("items") {
+                put("type", "string")
+                putJsonArray("enum") { ids.forEach { add(JsonPrimitive(it)) } }
+            }
+        }
     }
-    putJsonArray("required") { add(JsonPrimitive("translations")) }
+    putJsonArray("required") {
+        add(JsonPrimitive("translations"))
+        add(JsonPrimitive("not_story"))
+    }
     put("additionalProperties", false)
 }
 
+/** A page as the model translated it. */
+data class TranslatedPageText(
+    val translations: Map<String, String>,
+    val notStory: Set<String>,
+)
+
 /** Reads the model's answer, which must translate every id in [ids] and no other. */
-fun parsePageResponse(raw: String, ids: List<String>): Map<String, String> {
+fun parsePageResponse(raw: String, ids: List<String>): TranslatedPageText {
     val payload = try {
         Json.parseToJsonElement(raw) as? JsonObject
     } catch (e: SerializationException) {
@@ -238,7 +260,7 @@ fun parsePageResponse(raw: String, ids: List<String>): Map<String, String> {
         throw TranslationContractException("The translation is missing ids: $missing")
     }
 
-    return ids.associateWith { id ->
+    val translated = ids.associateWith { id ->
         val text = (translations.getValue(id) as? JsonPrimitive)
             ?.takeIf { it.isString }
             ?.contentOrNull
@@ -246,6 +268,13 @@ fun parsePageResponse(raw: String, ids: List<String>): Map<String, String> {
         if (text.isNullOrEmpty()) throw TranslationContractException("The translation of $id is empty")
         text
     }
+
+    // Older answers and models that leave it out mean every item is part of the story
+    val notStory = (payload["not_story"] as? JsonArray).orEmpty()
+        .mapNotNull { (it as? JsonPrimitive)?.takeIf { primitive -> primitive.isString }?.content }
+        .filter { it in translated }
+        .toSet()
+    return TranslatedPageText(translated, notStory)
 }
 
 /** For callers that need the schema as plain values, such as an SDK that serializes it itself. */

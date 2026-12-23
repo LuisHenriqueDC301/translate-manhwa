@@ -27,6 +27,7 @@ import mihon.domain.translation.interactor.SaveTranslatedPage
 import mihon.domain.translation.model.PagePosition
 import mihon.domain.translation.model.TranslatedText
 import mihon.translation.BubbleDetector
+import mihon.translation.CachedPage
 import mihon.translation.DetectorModel
 import mihon.translation.DetectorVariant
 import mihon.translation.MAX_CONTEXT_PAGES
@@ -45,11 +46,13 @@ import mihon.translation.TranslationProvider
 import mihon.translation.analyzePage
 import mihon.translation.buildContextualRequest
 import mihon.translation.decodePage
+import mihon.translation.isScanCreditPage
 import mihon.translation.nextInReadingOrder
 import mihon.translation.sha256
 import mihon.translation.translatePage
 import mihon.translation.translationItems
 import mihon.translation.updateSeriesMemory
+import mihon.translation.withoutIgnoredTerms
 import tachiyomi.core.common.util.system.logcat
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -241,8 +244,20 @@ class ReaderPageTranslator(
     private suspend fun translateImage(page: ReaderPage, image: ByteArray): PageTranslationStatus {
         val model = preferences.model.get()
         val position = PagePosition(page.chapter.position, page.index)
-        val key = PageCacheKey(mangaId, position.chapterNumber, position.pageIndex, sha256(image), model.id)
-        cache.get(key)?.let { return PageTranslationStatus.Done(it) }
+        val ignoredTerms = preferences.ignoredTerms(mangaId).get()
+        val key = PageCacheKey(
+            mangaId = mangaId,
+            chapterNumber = position.chapterNumber,
+            pageIndex = position.pageIndex,
+            imageSha256 = sha256(image),
+            modelId = model.id,
+            ignoredTerms = ignoredTerms,
+        )
+        when (val cached = cache.get(key)) {
+            is CachedPage.Translated -> return PageTranslationStatus.Done(cached.image)
+            CachedPage.NothingToTranslate -> return PageTranslationStatus.NoText
+            null -> Unit
+        }
 
         val loadedDetector = detector() ?: throw TranslationException(
             "Baixe o modelo de balões em Configurações > Avançado > Test translation (debug).",
@@ -253,8 +268,13 @@ class ReaderPageTranslator(
         val bitmap = decodePage { image.inputStream() }
         try {
             val analysis = analyzePage(bitmap, loadedDetector, textRecognizer)
-            val items = translationItems(analysis)
-            if (items.isEmpty()) return PageTranslationStatus.NoText
+            val items = withoutIgnoredTerms(translationItems(analysis), ignoredTerms)
+            val pageCount = page.chapter.pages?.size ?: 0
+            val isChapterEdge = page.index == 0 || page.index >= pageCount - 1
+            if (items.isEmpty() || isScanCreditPage(items, isChapterEdge)) {
+                cache.putNothingToTranslate(key)
+                return PageTranslationStatus.NoText
+            }
 
             val request = buildContextualRequest(
                 items = items,
@@ -262,13 +282,16 @@ class ReaderPageTranslator(
                 glossary = getTranslationGlossary.await(mangaId),
                 summary = getSeriesSummary.await(mangaId),
             )
-            val translations = client(model.provider)
-                .translatePage(request, model, preferences.effort.get())
-                .translations
+            val result = client(model.provider).translatePage(request, model, preferences.effort.get())
+            val translations = result.translations - result.notStory
+            if (translations.isEmpty()) {
+                cache.putNothingToTranslate(key)
+                return PageTranslationStatus.NoText
+            }
             saveTranslatedPage.await(
                 mangaId,
                 position,
-                items.map { item ->
+                items.filter { it.id in translations }.map { item ->
                     TranslatedText(
                         itemId = item.id,
                         readingOrder = item.readingOrder,

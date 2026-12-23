@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SmallExtendedFloatingActionButton
@@ -61,6 +62,8 @@ import mihon.domain.translation.model.GlossaryOrigin
 import mihon.domain.translation.model.SeriesSummary
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Add
+import mihon.icons.materialsymbols.rounded.Close
+import mihon.translation.TranslationPreferences
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
@@ -108,6 +111,13 @@ fun TranslationGlossaryScreen(mangaId: Long) {
         ) {
             item {
                 SummaryCard(summary = loaded.summary, onEdit = { editingSummary = true })
+            }
+            item {
+                IgnoredTermsSection(
+                    terms = loaded.ignoredTerms,
+                    onAdd = viewModel::addIgnoredTerm,
+                    onRemove = viewModel::removeIgnoredTerm,
+                )
             }
             item {
                 Text(
@@ -174,6 +184,49 @@ private fun SummaryCard(summary: SeriesSummary?, onEdit: () -> Unit) {
             summary?.summary?.takeIf { it.isNotBlank() }
                 ?: stringResource(MR.strings.translation_glossary_summary_empty),
         )
+    }
+}
+
+@Composable
+private fun IgnoredTermsSection(terms: List<String>, onAdd: (String) -> Unit, onRemove: (String) -> Unit) {
+    var input by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = stringResource(MR.strings.translation_glossary_ignored),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            text = stringResource(MR.strings.translation_glossary_ignored_summary),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            terms.forEach { term ->
+                InputChip(
+                    selected = false,
+                    onClick = { onRemove(term) },
+                    label = { Text(text = term) },
+                    trailingIcon = { Icon(imageVector = MaterialSymbols.Rounded.Close, contentDescription = null) },
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                label = { Text(text = stringResource(MR.strings.translation_glossary_ignored_word)) },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = {
+                    onAdd(input)
+                    input = ""
+                },
+                enabled = input.isNotBlank(),
+            ) {
+                Text(text = stringResource(MR.strings.action_add))
+            }
+        }
     }
 }
 
@@ -374,6 +427,7 @@ class TranslationGlossaryViewModel(
     @Assisted private val mangaId: Long,
     getTranslationGlossary: GetTranslationGlossary,
     getSeriesSummary: GetSeriesSummary,
+    translationPreferences: TranslationPreferences,
     private val saveGlossaryEntry: SaveGlossaryEntry,
     private val deleteGlossaryEntry: DeleteGlossaryEntry,
     private val saveSeriesSummary: SaveSeriesSummary,
@@ -383,13 +437,28 @@ class TranslationGlossaryViewModel(
     data class State(
         val glossary: List<GlossaryEntry>,
         val summary: SeriesSummary?,
+        val ignoredTerms: List<String>,
     )
+
+    private val ignoredTerms = translationPreferences.ignoredTerms(mangaId)
 
     val state: StateFlow<State?> = combine(
         getTranslationGlossary.subscribe(mangaId),
         getSeriesSummary.subscribe(mangaId),
-        ::State,
-    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        ignoredTerms.changes(),
+    ) { glossary, summary, ignored ->
+        State(glossary, summary, ignored.sortedBy { it.lowercase() })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun addIgnoredTerm(term: String) {
+        val trimmed = term.trim()
+        if (trimmed.isEmpty()) return
+        ignoredTerms.set(ignoredTerms.get() + trimmed)
+    }
+
+    fun removeIgnoredTerm(term: String) {
+        ignoredTerms.set(ignoredTerms.get() - term)
+    }
 
     fun newEntry() = GlossaryEntry(
         id = 0,

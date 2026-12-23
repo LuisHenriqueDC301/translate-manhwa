@@ -18,15 +18,33 @@ data class PageCacheKey(
     val pageIndex: Int,
     val imageSha256: String,
     val modelId: String,
+    /** The series' ignored terms, which decide which text is translated. */
+    val ignoredTerms: Set<String> = emptySet(),
     /** Changes with the translation prompt, so a better prompt doesn't serve old translations. */
     val promptRevision: String = sha256(PAGE_TRANSLATION_SYSTEM_PROMPT.toByteArray()),
 ) {
     val fileName: String
         get() = sha256(
-            listOf(mangaId, chapterNumber, pageIndex, imageSha256, modelId, promptRevision, RENDER_REVISION)
+            listOf(
+                mangaId,
+                chapterNumber,
+                pageIndex,
+                imageSha256,
+                modelId,
+                ignoredTerms.map { it.trim().lowercase() }.sorted().joinToString(","),
+                promptRevision,
+                RENDER_REVISION,
+            )
                 .joinToString("|")
                 .toByteArray(),
         )
+}
+
+sealed interface CachedPage {
+    data class Translated(val image: File) : CachedPage
+
+    /** The page was found to have nothing to translate, such as art only or a scan group's credits. */
+    data object NothingToTranslate : CachedPage
 }
 
 // Bump when the drawing of translations changes, so cached pages are drawn again
@@ -45,9 +63,22 @@ class PageTranslationCache(context: Context) {
 
     private val directory = File(context.cacheDir, "translated_pages")
 
-    suspend fun get(key: PageCacheKey): File? = withContext(Dispatchers.IO) {
-        File(directory, key.fileName).takeIf { it.exists() }?.also { it.setLastModified(System.currentTimeMillis()) }
+    suspend fun get(key: PageCacheKey): CachedPage? = withContext(Dispatchers.IO) {
+        val image = File(directory, key.fileName)
+        val nothing = File(directory, "${key.fileName}.none")
+        when {
+            image.exists() -> CachedPage.Translated(image.touched())
+            nothing.exists() -> CachedPage.NothingToTranslate.also { nothing.touched() }
+            else -> null
+        }
     }
+
+    suspend fun putNothingToTranslate(key: PageCacheKey) = withContext(Dispatchers.IO) {
+        directory.mkdirs()
+        File(directory, "${key.fileName}.none").writeBytes(ByteArray(0))
+    }
+
+    private fun File.touched() = also { it.setLastModified(System.currentTimeMillis()) }
 
     suspend fun put(key: PageCacheKey, image: ByteArray): File = withContext(Dispatchers.IO) {
         directory.mkdirs()

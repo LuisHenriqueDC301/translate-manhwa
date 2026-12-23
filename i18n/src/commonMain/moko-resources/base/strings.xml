@@ -170,6 +170,9 @@
     <string name="translation_glossary_main_character">Main character</string>
     <string name="translation_glossary_by_user">Yours</string>
     <string name="translation_glossary_automatic">Automatic</string>
+    <string name="translation_glossary_ignored">Ignored text</string>
+    <string name="translation_glossary_ignored_summary">Text with any of these words is left untranslated, such as the name of the group that scans this series.</string>
+    <string name="translation_glossary_ignored_word">Word or name</string>
     <string name="action_translate_series">Translate this series</string>
     <string name="action_stop_translating_series">Stop translating this series</string>
     <string name="action_show_original_pages">Show original pages</string>

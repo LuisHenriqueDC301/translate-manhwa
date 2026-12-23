@@ -60,7 +60,7 @@ class GeminiClientTest {
     fun `reads the answer and counts thinking as output`() {
         val answer = parseGeminiAnswer(response("""{"translations":{"r1g1":"Aonde você vai?","r2g1":"BUM"}}"""))
 
-        parsePageResponse(answer.text, ids) shouldBe mapOf("r1g1" to "Aonde você vai?", "r2g1" to "BUM")
+        parsePageResponse(answer.text, ids).translations shouldBe mapOf("r1g1" to "Aonde você vai?", "r2g1" to "BUM")
         answer.usage shouldBe TokenUsage(
             inputTokens = 600,
             outputTokens = 160,

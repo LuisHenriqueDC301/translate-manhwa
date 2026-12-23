@@ -28,8 +28,15 @@ class PageCacheAndQueueTest {
             key.copy(pageIndex = 4),
             key.copy(imageSha256 = sha256("other image".toByteArray())),
             key.copy(modelId = "claude-opus-5-6"),
+            key.copy(ignoredTerms = setOf("Asura")),
             key.copy(promptRevision = "older prompt"),
         ).forEach { changed -> changed.fileName shouldNotBe key.fileName }
+    }
+
+    @Test
+    fun `ignores the case, spaces and order of ignored terms`() {
+        key.copy(ignoredTerms = setOf("Asura", " reaper ")).fileName shouldBe
+            key.copy(ignoredTerms = setOf("REAPER", "asura")).fileName
     }
 
     @Test

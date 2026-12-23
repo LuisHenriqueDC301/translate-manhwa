@@ -78,9 +78,11 @@ import mihon.translation.TranslationModel
 import mihon.translation.TranslationPreferences
 import mihon.translation.analyzePage
 import mihon.translation.buildContextualRequest
+import mihon.translation.isScanCreditPage
 import mihon.translation.translatePage
 import mihon.translation.translationItems
 import mihon.translation.updateSeriesMemory
+import mihon.translation.withoutIgnoredTerms
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.interactor.GetFavorites
 import tachiyomi.domain.manga.model.Manga
@@ -423,8 +425,10 @@ class SeriesTranslationTestViewModel(
         } finally {
             bitmap.recycle()
         }
-        val items = translationItems(analysis)
-        if (items.isEmpty()) return SeriesPageResult(position, 0, 0, emptyList())
+        val items = withoutIgnoredTerms(translationItems(analysis), translationPreferences.ignoredTerms(mangaId).get())
+        if (items.isEmpty() || isScanCreditPage(items, isChapterEdge = false)) {
+            return SeriesPageResult(position, 0, 0, emptyList())
+        }
 
         val previousPages = getTranslatedPages.before(mangaId, position, MAX_CONTEXT_PAGES)
         val request = buildContextualRequest(
@@ -433,9 +437,11 @@ class SeriesTranslationTestViewModel(
             glossary = getTranslationGlossary.await(mangaId),
             summary = getSeriesSummary.await(mangaId),
         )
-        val withContext = client.translatePage(request, model, effort).translations
+        val result = client.translatePage(request, model, effort)
         countRequest()
-        saveTranslatedPage.await(mangaId, position, items.toTranslatedTexts(withContext))
+        val withContext = result.translations
+        val storyItems = items.filterNot { it.id in result.notStory }
+        saveTranslatedPage.await(mangaId, position, storyItems.toTranslatedTexts(withContext))
 
         val withoutContext = if (state.value.compare) {
             client.translatePage(PageTranslationRequest(items), model, effort).translations.also { countRequest() }
@@ -449,7 +455,7 @@ class SeriesTranslationTestViewModel(
             glossaryTerms = request.glossary.size,
             items = items.map { item ->
                 SeriesItemResult(
-                    id = item.id,
+                    id = if (item.id in result.notStory) "${item.id} (not story)" else item.id,
                     source = item.sourceText,
                     sourceLanguage = item.sourceLanguage.name,
                     withContext = withContext.getValue(item.id),
